@@ -10,4 +10,4 @@ spec:
   resources:
     requests:
       storage: 5Gi
-  storageClassName: longhorn-2replicas-europe
+  storageClassName: longhorn-2replicas-us
