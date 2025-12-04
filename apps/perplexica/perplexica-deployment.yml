@@ -16,6 +16,7 @@ spec:
     metadata:
       labels:
         app: perplexica
+        app-group: perplexica-stack
     spec:
       affinity:
         nodeAffinity:
@@ -27,6 +28,15 @@ spec:
                     operator: In
                     values:
                       - europe
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: app-group
+                    operator: In
+                    values:
+                      - perplexica-stack
+              topologyKey: kubernetes.io/hostname
       containers:
         - name: perplexica
           image: itzcrazykns1337/perplexica:v1.11.2
