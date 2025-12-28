@@ -68,5 +68,5 @@ spec:
             claimName: sabnzbd-config
         - name: downloads
           hostPath:
-            path: /mnt/containers/sabnzbd
+            path: /mnt/downloads/
             type: DirectoryOrCreate
