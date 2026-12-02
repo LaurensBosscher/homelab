@@ -1,9 +1,8 @@
 [Container]
-Image=docker.io/henrygd/beszel:latest
+Image=docker.io/henrygd/beszel:0.21.0
 Environment=APP_URL=https://beszel_openstick.bosscher.ch
 Environment=TRUSTED_AUTH_HEADER=Cf-Access-Authenticated-User-Email
 Environment=TRUSTED_PROXY_IPS=10.88.0.1
-AutoUpdate=registry
 PublishPort=8090:8090
 Volume=/opt/stack/beszel:/beszel_data
 Volume=/bin/busybox:/bin/busybox:ro

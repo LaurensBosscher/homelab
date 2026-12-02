@@ -1,0 +1,47 @@
+#!/bin/bash
+# ExecStopPost of homelab-gitops.service. Telegram on failure or when a run
+# changed something; Gatus heartbeat on success. systemd sets SERVICE_RESULT,
+# EXIT_STATUS and INVOCATION_ID.
+set -uo pipefail
+
+state=/var/lib/homelab-gitops
+log=$state/last-run.log
+read -r sha subject <"$state/commit" 2>/dev/null || { sha=unknown; subject=""; }
+link="${GITOPS_REPO%.git}/commit/$sha"
+
+recap=$(sed -n '/^PLAY RECAP/,$p' "$log" 2>/dev/null | grep -E '^[^ ]+ +: ok=' | awk '{print $1, $4, $6}')
+changed=$(printf '%s\n' "$recap" | awk -F'changed=' 'NF > 1 { s += $2 } END { print s + 0 }')
+
+# "host: task" for every changed or failed task in the run.
+tasks() {
+  awk -v want="$1" '
+    /^TASK \[/ { t = $0; sub(/^TASK \[/, "", t); sub(/\] \**$/, "", t) }
+    $1 ~ "^(" want "):$" { h = $2; gsub(/[][:]/, "", h); print "• " h ": " t }
+  ' "$log" 2>/dev/null | sort -u
+}
+
+telegram() {
+  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TELEGRAM_BOT_TOKEN" |
+    curl -fsS -m 20 -o /dev/null -K - \
+      --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+      --data-urlencode "text=$(printf '%s' "$1" | head -c 3800)" \
+      --data-urlencode "disable_web_page_preview=true"
+}
+
+if [ "${SERVICE_RESULT:-}" = success ]; then
+  curl -fsS -m 10 -o /dev/null -X POST -H "Authorization: Bearer $GATUS_TOKEN" \
+    "$GATUS_URL/api/v1/endpoints/$GATUS_ENDPOINT/external?success=true" ||
+    echo "Gatus heartbeat failed"
+  if [ "${changed:-0}" -gt 0 ]; then
+    telegram "$(printf '✅ GitOps applied %s %s\n%s\n\n%s\n\n%s' \
+      "${sha:0:7}" "$subject" "$link" "$recap" "$(tasks changed)")" ||
+      echo "Telegram notification failed"
+  fi
+else
+  detail=$(tasks 'fatal|failed')
+  [ -n "$detail" ] || detail=$(journalctl -o cat --no-pager "_SYSTEMD_INVOCATION_ID=${INVOCATION_ID:-}" | tail -n 15)
+  telegram "$(printf '❌ GitOps failed on x96 (%s, %s) at %s %s\n%s\n\n%s\n\n%s\n\njournalctl -u homelab-gitops' \
+    "${SERVICE_RESULT:-?}" "${EXIT_STATUS:-?}" "${sha:0:7}" "$subject" "$link" "$recap" "$detail")" ||
+    echo "Telegram notification failed"
+fi
+exit 0

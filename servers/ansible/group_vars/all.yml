@@ -43,6 +43,11 @@ beszel_agent_version: "0.21.0"
 beszel_agent_hub_url: "http://10.43.103.22:8090"
 beszel_agent_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL3PcABywwDSPHfxx/S6FTRzdtj03kenK0E8oJd0oPHo"
 
+# GitOps runner on the X96 (roles/x96/tasks/gitops.yml). Its key is created
+# there; the OpenStick and the X96 accept it only from these addresses.
+homelab_gitops_runner_ip: 192.168.1.116
+homelab_gitops_ssh_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9990n9vBm0XhrDbJacUC4CLk2RtOJwLn0PX2ot//0F homelab-gitops@x96"
+
 # Tool versions
 k9s_version: "v0.51.0"
 k3s_version: "v1.36.2+k3s1"

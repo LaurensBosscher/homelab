@@ -4,11 +4,8 @@ x96_timezone: Europe/Zurich
 x96_lan_cidr: 192.168.1.0/24
 # Beszel hub on the OpenStick polls the agent on 45876.
 x96_beszel_hub_ip: 192.168.1.174
-x96_beszel_agent_image: docker.io/henrygd/beszel-agent:0.21.2
-x96_snowflake_image: docker.io/thetorproject/snowflake-proxy:v2.15.4
 # Concurrent clients served by the Snowflake proxy.
 x96_snowflake_capacity: 20
-x96_pumpkin_image: ghcr.io/pumpkin-mc/pumpkin:mc26.1
 # Unused on a wired headless-ish server.
 x96_disabled_services:
   - openvpn.service
@@ -20,4 +17,13 @@ x96_disabled_services:
 x96_games_subnet: 10.89.10.0/24
 # Built locally from files/images/<name>/Containerfile (Debian packages), rebuilt weekly.
 x96_local_images: [openttd, openarena]
-x96_quadlets: [beszel-agent, snowflake-proxy, pumpkin, openttd, openarena]
+# GitOps: homelab-gitops.timer on this box applies `--tags gitops` from this
+# repo's main to the X96 and the OpenStick every hour (tasks/gitops.yml).
+x96_gitops_repo: https://github.com/LaurensBosscher/homelab.git
+x96_gitops_ref: main
+# renovate: datasource=pypi depName=ansible-core
+x96_gitops_ansible_core_version: "2.20.6"
+x96_gitops_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
+# Heartbeat to the OpenStick's Gatus external endpoint (config on the stick).
+x96_gitops_gatus_url: http://192.168.1.174:8081
+x96_gitops_gatus_endpoint: maintenance_homelab-gitops

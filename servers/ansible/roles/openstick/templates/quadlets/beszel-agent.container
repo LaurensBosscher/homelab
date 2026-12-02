@@ -1,6 +1,5 @@
 [Container]
-Image=docker.io/henrygd/beszel-agent:latest
-AutoUpdate=registry
+Image=docker.io/henrygd/beszel-agent:0.21.2
 Network=host
 Volume=/run/podman/podman.sock:/var/run/docker.sock:ro
 Volume=/bin/busybox:/bin/busybox:ro

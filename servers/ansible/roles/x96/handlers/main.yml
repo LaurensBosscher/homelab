@@ -18,12 +18,10 @@
     name: vfd-status
     state: restarted
     daemon_reload: true
-- name: Restart quadlets
+- name: Restart pumpkin
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: pumpkin.service
     state: restarted
-    daemon_reload: true
-  loop: "{{ x96_quadlets | map('regex_replace', '$', '.service') }}"
 - name: Restart greetd
   ansible.builtin.systemd:
     name: greetd
