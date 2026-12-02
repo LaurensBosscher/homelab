@@ -1,5 +1,5 @@
 [Container]
-Image={{ x96_beszel_agent_image }}
+Image=docker.io/henrygd/beszel-agent:0.21.2
 Network=host
 Volume=/run/podman/podman.sock:/var/run/docker.sock:ro
 Volume=/bin/busybox:/bin/busybox:ro

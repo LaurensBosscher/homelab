@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly GitOps run for the X96 and OpenStick
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

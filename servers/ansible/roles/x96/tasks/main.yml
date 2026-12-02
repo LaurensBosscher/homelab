@@ -232,7 +232,7 @@
     path: "{{ item }}"
     line: "containers:2147483647:2147483648"
   loop: [/etc/subuid, /etc/subgid]
-  tags: [x96_quadlets]
+  tags: [x96_quadlets, gitops]
 
 - name: Create container image build dirs
   ansible.builtin.file:
@@ -240,7 +240,7 @@
     state: directory
     mode: "0755"
   loop: "{{ x96_local_images }}"
-  tags: [x96_games, x96_images]
+  tags: [x96_games, x96_images, gitops]
 
 - name: Install Containerfiles
   ansible.builtin.copy:
@@ -249,7 +249,7 @@
     mode: "0644"
   loop: "{{ x96_local_images }}"
   register: x96_containerfiles
-  tags: [x96_games, x96_images]
+  tags: [x96_games, x96_images, gitops]
 
 - name: Install image rebuild script and weekly timer
   ansible.builtin.copy:
@@ -260,7 +260,7 @@
     - {src: x96-rebuild-images, dest: /usr/local/sbin/x96-rebuild-images, mode: "0755"}
     - {src: x96-rebuild-images.service, dest: /etc/systemd/system/x96-rebuild-images.service, mode: "0644"}
     - {src: x96-rebuild-images.timer, dest: /etc/systemd/system/x96-rebuild-images.timer, mode: "0644"}
-  tags: [x96_games, x96_images]
+  tags: [x96_games, x96_images, gitops]
 
 - name: Check local images
   ansible.builtin.command: "podman image exists localhost/x96/{{ item }}:13"
@@ -269,7 +269,7 @@
   changed_when: false
   failed_when: false
   check_mode: false
-  tags: [x96_games, x96_images]
+  tags: [x96_games, x96_images, gitops]
 
 - name: Build local images
   ansible.builtin.command: "/usr/local/sbin/x96-rebuild-images {{ item.item }}"
@@ -280,7 +280,7 @@
     item.changed or
     (x96_image_exists.results | selectattr('item', 'equalto', item.item) | first).rc != 0
   changed_when: true
-  tags: [x96_games, x96_images]
+  tags: [x96_games, x96_images, gitops]
 
 - name: Enable weekly image rebuild
   ansible.builtin.systemd:
@@ -288,7 +288,7 @@
     enabled: true
     state: started
     daemon_reload: true
-  tags: [x96_games, x96_images]
+  tags: [x96_games, x96_images, gitops]
 
 - name: Create game data dirs
   ansible.builtin.file:
@@ -296,7 +296,7 @@
     state: directory
     mode: "0755"
   loop: [pumpkin, openttd, openarena]
-  tags: [x96_games, x96_quadlets]
+  tags: [x96_games, x96_quadlets, gitops]
 
 # Pumpkin's stdin console busy-loops (~1.5 cores) when stdin is not a TTY.
 # pumpkin.toml is generated on first start; this applies from the second run on.
@@ -309,40 +309,30 @@
     value: "false"
     create: false
   failed_when: false  # file appears after Pumpkin's first start
-  notify: Restart quadlets
-  tags: [x96_games, x96_quadlets]
-
-- name: Install games network
-  ansible.builtin.template:
-    src: games.network.j2
-    dest: /etc/containers/systemd/games.network
-    mode: "0644"
-  notify: Restart quadlets
-  tags: [x96_quadlets]
-
-- name: Install quadlets
-  ansible.builtin.template:
-    src: "{{ item }}.container.j2"
-    dest: "/etc/containers/systemd/{{ item }}.container"
-    mode: "0644"
-  loop: "{{ x96_quadlets }}"
-  notify: Restart quadlets
-  tags: [x96_quadlets]
+  notify: Restart pumpkin
+  tags: [x96_games, x96_quadlets, gitops]
 
 - name: Enable Podman socket for Beszel
   ansible.builtin.systemd:
     name: podman.socket
     enabled: true
     state: started
-  tags: [x96_quadlets]
+  tags: [x96_quadlets, gitops]
 
-- name: Start quadlets
-  ansible.builtin.systemd:
-    name: "{{ item }}.service"
-    state: started
-    daemon_reload: true
-  loop: "{{ x96_quadlets }}"
-  tags: [x96_quadlets]
+# Every file in templates/quadlets is a unit; add or delete one to add or remove a
+# service. Applied hourly by the GitOps runner below (tag gitops).
+- name: Configure quadlets
+  ansible.builtin.import_role:
+    name: quadlets
+  vars:
+    quadlets_src: "{{ playbook_dir }}/roles/x96/templates/quadlets"
+    quadlets_config_src: "{{ playbook_dir }}/roles/x96/templates/quadlet-config"
+  tags: [x96_quadlets, gitops]
+
+# --- gitops ------------------------------------------------------------------
+- name: Configure GitOps runner
+  ansible.builtin.import_tasks: gitops.yml
+  tags: [x96_gitops]
 
 # --- ssh ---------------------------------------------------------------------
 - name: SSH keys only

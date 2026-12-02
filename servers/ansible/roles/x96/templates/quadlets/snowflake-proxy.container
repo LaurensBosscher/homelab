@@ -2,7 +2,7 @@
 # Outbound only; not an exit. Host network so ICE/NAT traversal sees the real interface.
 # UserNS=auto puts it at UID >= 2^31-1, which nftables keeps off private ranges.
 [Container]
-Image={{ x96_snowflake_image }}
+Image=docker.io/thetorproject/snowflake-proxy:v2.15.4
 Network=host
 Exec=-capacity {{ x96_snowflake_capacity }} -summary-interval 1h
 UserNS=auto

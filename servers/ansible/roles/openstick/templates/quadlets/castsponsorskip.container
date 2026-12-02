@@ -1,5 +1,5 @@
 [Container]
-Image=ghcr.io/gabe565/castsponsorskip:latest
+Image=ghcr.io/gabe565/castsponsorskip:0.8.3
 Network=host
 Volume=/bin/busybox:/bin/busybox:ro
 HealthCmd=["/bin/busybox","grep","-q",".","/proc/1/cmdline"]

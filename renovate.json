@@ -22,6 +22,16 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "Inline pins in Ansible vars: '# renovate: datasource=<ds> depName=<name>' above 'key: \"<version>\"'",
+      "managerFilePatterns": [
+        "/(^|/)servers/ansible/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n[^:\\n]+:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
+    },
+    {
+      "customType": "regex",
       "managerFilePatterns": [
         "/(^|/)apps/nzbget/.+\\.ya?ml$/"
       ],
@@ -104,6 +114,21 @@
       ],
       "allowedVersions": "/^v?[0-9]\\./",
       "description": "Legacy linuxserver tags such as 20.04.1 sort above qBittorrent 5.x"
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/laurensbosscher/adguardhome-next-gen"
+      ],
+      "groupName": "AdGuard Home Next-Gen",
+      "description": "Fork only tags master/sha-*: digest-pinned, own PR because it serves LAN DNS"
+    },
+    {
+      "matchPackageNames": [
+        "docker.io/library/zeroclaw",
+        "zeroclaw"
+      ],
+      "enabled": false,
+      "description": "Built locally on the OpenStick, not published to Docker Hub"
     }
   ],
   "quadlet": {

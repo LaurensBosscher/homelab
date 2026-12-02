@@ -1,5 +1,5 @@
 [Container]
-Image={{ x96_pumpkin_image }}
+Image=ghcr.io/pumpkin-mc/pumpkin:mc26.1
 Network=games.network
 PublishPort=25565:25565/tcp
 PublishPort=19132:19132/udp

@@ -27,6 +27,9 @@ roles/
 | Add new role | Create `roles/<name>/tasks/main.yml` |
 | Role execution order | `../site.yml` (3 plays: all→control-plane→agent) |
 | OpenStick (Debian, not K3s) | `../openstick.yml` with `../hosts-openstick.ini`. Never add that host to `hosts.ini` |
+| X96 Max+ (Armbian, not K3s) | `../x96.yml` with `../hosts-x96.ini` |
+| OpenStick/X96 containers | `openstick/templates/quadlets/`, `x96/templates/quadlets/`: one file per unit, applied by the shared `quadlets` role. Add a file to deploy a service, delete it to stop and remove it. Pin image tags (Renovate `quadlet` manager); a fork that only has branch tags is pinned `tag@sha256:` |
+| OpenStick/X96 GitOps | `homelab-gitops.timer` on the X96 hourly runs `x96.yml` + `openstick.yml --tags gitops` from `main` (`../hosts-gitops.ini`). Only `gitops`-tagged tasks run unattended; SSH, firewall and packages stay manual. Telegram on change/failure, heartbeat to the OpenStick Gatus. Install/update the runner from the laptop: `x96.yml --tags x96_gitops` (needs `TELEGRAM_BOT_TOKEN`, `GITOPS_GATUS_TOKEN` in `secrets.enc.env`) |
 | Handler definitions | `roles/<name>/handlers/main.yml` (9 roles have handlers) |
 | K3s config templates | `kubernetes-{control-plane,agent}/templates/config.yaml.j2` |
 | Kubelet settings | `k3s-common/tasks/main.yml` (swap, resources, GC) |

@@ -1,0 +1,117 @@
+---
+# GitOps runner. homelab-gitops.timer fetches x96_gitops_ref every hour and runs
+# gitops.yml --tags gitops against this box and the OpenStick over SSH.
+# Applied from the laptop only (needs sops): the runner never changes itself.
+
+- name: Decrypt GitOps secrets
+  ansible.builtin.command:
+    argv: [sops, -d, --input-type, dotenv, --output-type, dotenv, "{{ x96_gitops_secrets_file }}"]
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+  register: x96_gitops_sops
+
+- name: Read GitOps secrets
+  ansible.builtin.set_fact:
+    x96_gitops_telegram_token: "{{ x96_gitops_sops.stdout | regex_search('(?m)^TELEGRAM_BOT_TOKEN=(.+)$', '\\1') | first }}"
+    x96_gitops_telegram_chat: "{{ x96_gitops_sops.stdout | regex_search('(?m)^TELEGRAM_CHAT_ID=(.+)$', '\\1') | first }}"
+    x96_gitops_gatus_token: "{{ x96_gitops_sops.stdout | regex_search('(?m)^GITOPS_GATUS_TOKEN=(.+)$', '\\1') | first }}"
+  no_log: true
+
+- name: Install GitOps runner packages
+  ansible.builtin.apt:
+    name: [git, python3-venv, curl]
+    state: present
+
+- name: Create GitOps virtualenv
+  ansible.builtin.command: python3 -m venv /opt/homelab-gitops/venv
+  args:
+    creates: /opt/homelab-gitops/venv/bin/pip
+
+- name: Install ansible-core
+  ansible.builtin.command:
+    argv:
+      - /opt/homelab-gitops/venv/bin/pip
+      - install
+      - --disable-pip-version-check
+      - "ansible-core=={{ x96_gitops_ansible_core_version }}"
+  register: x96_gitops_pip
+  changed_when: "'Successfully installed' in x96_gitops_pip.stdout"
+
+- name: Copy collection requirements
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/requirements.yml"
+    dest: /opt/homelab-gitops/requirements.yml
+    mode: "0644"
+
+- name: Install collections
+  ansible.builtin.command:
+    argv:
+      - /opt/homelab-gitops/venv/bin/ansible-galaxy
+      - collection
+      - install
+      - -r
+      - /opt/homelab-gitops/requirements.yml
+      - -p
+      - /opt/homelab-gitops/collections
+  register: x96_gitops_galaxy
+  changed_when: "'was installed successfully' in x96_gitops_galaxy.stdout"
+
+- name: Create GitOps SSH key
+  ansible.builtin.command: ssh-keygen -q -t ed25519 -N "" -C homelab-gitops@x96 -f /root/.ssh/id_homelab_gitops
+  args:
+    creates: /root/.ssh/id_homelab_gitops
+
+- name: Read GitOps SSH key
+  ansible.builtin.slurp:
+    src: /root/.ssh/id_homelab_gitops.pub
+  register: x96_gitops_pubkey
+
+- name: Authorize the GitOps runner on this box
+  ansible.posix.authorized_key:
+    user: root
+    key: "{{ x96_gitops_pubkey.content | b64decode | trim }}"
+    key_options: 'from="127.0.0.1,::1"'
+
+- name: Create GitOps config dir
+  ansible.builtin.file:
+    path: /etc/homelab-gitops
+    state: directory
+    mode: "0700"
+
+- name: Install GitOps environment
+  ansible.builtin.template:
+    src: homelab-gitops.env.j2
+    dest: /etc/homelab-gitops/env
+    mode: "0600"
+  no_log: true
+
+- name: Install GitOps scripts and units
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: homelab-gitops, dest: /usr/local/sbin/homelab-gitops, mode: "0755"}
+    - {src: homelab-gitops-notify, dest: /usr/local/sbin/homelab-gitops-notify, mode: "0755"}
+    - {src: homelab-gitops.service, dest: /etc/systemd/system/homelab-gitops.service, mode: "0644"}
+    - {src: homelab-gitops.timer, dest: /etc/systemd/system/homelab-gitops.timer, mode: "0644"}
+
+- name: Enable GitOps timer
+  ansible.builtin.systemd:
+    name: homelab-gitops.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# The OpenStick authorizes this key from group_vars (openstick_gitops tag).
+- name: Check the committed GitOps public key
+  ansible.builtin.assert:
+    that: homelab_gitops_ssh_pubkey == (x96_gitops_pubkey.content | b64decode | trim)
+    fail_msg: >-
+      Set homelab_gitops_ssh_pubkey in group_vars/all.yml to
+      "{{ x96_gitops_pubkey.content | b64decode | trim }}",
+      then run openstick.yml --tags openstick_gitops.
+    quiet: true
