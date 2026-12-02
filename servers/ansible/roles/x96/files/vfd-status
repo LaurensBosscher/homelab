@@ -1,0 +1,32 @@
+#!/usr/bin/python3
+"""Rotate CPU temperature and 1-min load on the front VFD.
+
+The openvfd driver powers the display off when /dev/openvfd is closed,
+so the device stays open for the process lifetime.
+"""
+import os
+import struct
+import time
+
+MODE_TITLE, MODE_TEMPERATURE = 4, 5
+FMT = "<HBB6BH4B2H512s128s"  # struct vfd_display_data
+INTERVAL = 5
+
+
+def frame(mode: int, temp: int = 0, text: bytes = b"") -> bytes:
+    return struct.pack(FMT, mode, 0, temp, *([0] * 13), text, b"")
+
+
+def main() -> None:
+    fd = os.open("/dev/openvfd", os.O_WRONLY)
+    with open("/sys/class/thermal/thermal_zone0/temp") as tz:
+        while True:
+            tz.seek(0)
+            os.write(fd, frame(MODE_TEMPERATURE, int(tz.read()) // 1000))
+            time.sleep(INTERVAL)
+            os.write(fd, frame(MODE_TITLE, text=b"L%3.1f" % os.getloadavg()[0]))
+            time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    main()

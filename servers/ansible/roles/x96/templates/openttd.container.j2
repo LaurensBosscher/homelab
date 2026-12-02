@@ -1,0 +1,17 @@
+# Image built locally by x96-rebuild-images (files/images/openttd).
+[Container]
+Image=localhost/x96/openttd:13
+Network=games.network
+PublishPort=3979:3979/tcp
+PublishPort=3979:3979/udp
+Volume=/var/lib/openttd:/data:U
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+[Service]
+MemoryMax=512M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target
