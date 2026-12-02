@@ -24,12 +24,13 @@ export ANSIBLE_NOCOLOR=1 ANSIBLE_RETRY_FILES_ENABLED=0
 
 # One playbook per device: a failure on one still deploys the other.
 # Extra vars beat host_vars: use this box's key and a direct LAN connection
-# instead of the laptop's key and the Bazzite jump host.
+# instead of the laptop's key and the Bazzite jump host. The SSH args go in as
+# JSON: key=value extra vars split on spaces and would pass a bare "-o".
 rc=0
 for playbook in x96.yml openstick.yml; do
   ansible-playbook -i hosts-gitops.ini "$playbook" --tags gitops \
     -e ansible_ssh_private_key_file=/root/.ssh/id_homelab_gitops \
-    -e 'ansible_ssh_common_args=-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new' \
+    -e '{"ansible_ssh_common_args": "-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"}' \
     2>&1 | tee -a "$state/last-run.log" || rc=1
 done
 exit "$rc"
