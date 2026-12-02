@@ -1,5 +1,5 @@
 [Container]
-Image=ghcr.io/twin/gatus:v5.37.0
+Image=ghcr.io/twin/gatus:v5.38.0
 PublishPort=8081:8080
 Volume=/opt/stack/gatus/config:/config
 Volume=/opt/stack/gatus/data:/data
