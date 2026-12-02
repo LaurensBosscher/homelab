@@ -3,6 +3,7 @@
   ansible.builtin.apt:
     name:
       - podman
+      - aardvark-dns
       - podman-compose
       - crun
       - uidmap
@@ -18,10 +19,6 @@
       - wofi
       - greetd
       - fonts-dejavu-core
-      - openttd
-      - openttd-opengfx
-      - openttd-opensfx
-      - openarena-server
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -79,8 +76,8 @@
 
 # --- firewall / time ---------------------------------------------------------
 - name: Install nftables ruleset
-  ansible.builtin.copy:
-    src: nftables.conf
+  ansible.builtin.template:
+    src: nftables.conf.j2
     dest: /etc/nftables.conf
     mode: "0755"
     validate: nft -c -f %s
@@ -185,61 +182,150 @@
     state: started
   tags: [x96_desktop]
 
-# --- game servers ------------------------------------------------------------
-- name: Create openttd user
+# --- containers --------------------------------------------------------------
+# All network services run as Podman quadlets: UserNS=auto (container root is an
+# unused high host UID), no capabilities, read-only rootfs. Game servers sit on
+# the `games` bridge, which nftables keeps out of the LAN.
+- name: Find native game units
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/lib/systemd/system/openarena-server.service
+    - /etc/systemd/system/openttd.service
+  register: x96_native_units
+  tags: [x96_games]
+
+# openttd.service is also the quadlet's name: only stop it while the native unit exists.
+- name: Stop native game servers
+  ansible.builtin.systemd:
+    name: "{{ item.item | basename }}"
+    enabled: false
+    state: stopped
+  loop: "{{ x96_native_units.results }}"
+  loop_control:
+    label: "{{ item.item | basename }}"
+  when: item.stat.exists
+  tags: [x96_games]
+
+- name: Remove native OpenTTD unit
+  ansible.builtin.file:
+    path: /etc/systemd/system/openttd.service
+    state: absent
+  tags: [x96_games]
+
+- name: Purge native game packages
+  ansible.builtin.apt:
+    name: [openttd, openttd-data, openttd-opengfx, openttd-opensfx, openarena-server]
+    state: absent
+    purge: true
+    autoremove: true
+  tags: [x96_games]
+
+- name: Remove native openttd user
   ansible.builtin.user:
     name: openttd
-    system: true
-    home: /var/lib/openttd
-    shell: /usr/sbin/nologin
+    state: absent
   tags: [x96_games]
 
-- name: Install OpenTTD unit
+- name: Allocate subordinate IDs for UserNS=auto
+  ansible.builtin.lineinfile:
+    path: "{{ item }}"
+    line: "containers:2147483647:2147483648"
+  loop: [/etc/subuid, /etc/subgid]
+  tags: [x96_quadlets]
+
+- name: Create container image build dirs
+  ansible.builtin.file:
+    path: "/etc/x96/images/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ x96_local_images }}"
+  tags: [x96_games, x96_images]
+
+- name: Install Containerfiles
   ansible.builtin.copy:
-    src: openttd.service
-    dest: /etc/systemd/system/openttd.service
+    src: "images/{{ item }}/Containerfile"
+    dest: "/etc/x96/images/{{ item }}/Containerfile"
     mode: "0644"
-  notify: Restart openttd
-  tags: [x96_games]
+  loop: "{{ x96_local_images }}"
+  register: x96_containerfiles
+  tags: [x96_games, x96_images]
 
-- name: Enable game servers
+- name: Install image rebuild script and weekly timer
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: x96-rebuild-images, dest: /usr/local/sbin/x96-rebuild-images, mode: "0755"}
+    - {src: x96-rebuild-images.service, dest: /etc/systemd/system/x96-rebuild-images.service, mode: "0644"}
+    - {src: x96-rebuild-images.timer, dest: /etc/systemd/system/x96-rebuild-images.timer, mode: "0644"}
+  tags: [x96_games, x96_images]
+
+- name: Check local images
+  ansible.builtin.command: "podman image exists localhost/x96/{{ item }}:13"
+  loop: "{{ x96_local_images }}"
+  register: x96_image_exists
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: [x96_games, x96_images]
+
+- name: Build local images
+  ansible.builtin.command: "/usr/local/sbin/x96-rebuild-images {{ item.item }}"
+  loop: "{{ x96_containerfiles.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: >-
+    item.changed or
+    (x96_image_exists.results | selectattr('item', 'equalto', item.item) | first).rc != 0
+  changed_when: true
+  tags: [x96_games, x96_images]
+
+- name: Enable weekly image rebuild
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: x96-rebuild-images.timer
     enabled: true
     state: started
     daemon_reload: true
-  loop: [openttd, openarena-server]
-  tags: [x96_games]
+  tags: [x96_games, x96_images]
 
-- name: Create Pumpkin data dir
+- name: Create game data dirs
   ansible.builtin.file:
-    path: /var/lib/pumpkin
+    path: "/var/lib/{{ item }}"
     state: directory
-    owner: "2613"
-    group: "2613"
     mode: "0755"
+  loop: [pumpkin, openttd, openarena]
   tags: [x96_games, x96_quadlets]
 
 # Pumpkin's stdin console busy-loops (~1.5 cores) when stdin is not a TTY.
 # pumpkin.toml is generated on first start; this applies from the second run on.
+# Ownership is left alone: the quadlet's :U volume maps it into the user namespace.
 - name: Disable Pumpkin stdin console
   community.general.ini_file:
     path: /var/lib/pumpkin/pumpkin.toml
     section: commands
     option: use_console
     value: "false"
-    owner: "2613"
-    group: "2613"
-    mode: "0644"
+    create: false
+  failed_when: false  # file appears after Pumpkin's first start
   notify: Restart quadlets
   tags: [x96_games, x96_quadlets]
+
+- name: Install games network
+  ansible.builtin.template:
+    src: games.network.j2
+    dest: /etc/containers/systemd/games.network
+    mode: "0644"
+  notify: Restart quadlets
+  tags: [x96_quadlets]
 
 - name: Install quadlets
   ansible.builtin.template:
     src: "{{ item }}.container.j2"
     dest: "/etc/containers/systemd/{{ item }}.container"
     mode: "0644"
-  loop: [pumpkin, beszel-agent, snowflake-proxy]
+  loop: "{{ x96_quadlets }}"
   notify: Restart quadlets
   tags: [x96_quadlets]
 
@@ -252,8 +338,17 @@
 
 - name: Start quadlets
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: "{{ item }}.service"
     state: started
     daemon_reload: true
-  loop: [pumpkin.service, beszel-agent.service, snowflake-proxy.service]
+  loop: "{{ x96_quadlets }}"
   tags: [x96_quadlets]
+
+# --- ssh ---------------------------------------------------------------------
+- name: SSH keys only
+  ansible.builtin.copy:
+    src: 10-key-only.conf
+    dest: /etc/ssh/sshd_config.d/10-key-only.conf
+    mode: "0644"
+  notify: Reload ssh
+  tags: [x96_ssh]

@@ -18,18 +18,17 @@
     name: vfd-status
     state: restarted
     daemon_reload: true
-- name: Restart openttd
-  ansible.builtin.systemd:
-    name: openttd
-    state: restarted
-    daemon_reload: true
 - name: Restart quadlets
   ansible.builtin.systemd:
     name: "{{ item }}"
     state: restarted
     daemon_reload: true
-  loop: [pumpkin.service, beszel-agent.service, snowflake-proxy.service]
+  loop: "{{ x96_quadlets | map('regex_replace', '$', '.service') }}"
 - name: Restart greetd
   ansible.builtin.systemd:
     name: greetd
     state: restarted
+- name: Reload ssh
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded

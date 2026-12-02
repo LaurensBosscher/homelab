@@ -4,6 +4,8 @@ AutoUpdate=registry
 Network=host
 Volume=/run/podman/podman.sock:/var/run/docker.sock:ro
 Volume=/bin/busybox:/bin/busybox:ro
+# systemd service stats over D-Bus (root-equivalent, like the Podman socket; accepted).
+Volume=/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
 Environment=PORT=45876
 Environment="KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPTG+n6+kgv56HGaefE8EOlMdFBP2DioQBqYlctVC071"
 HealthCmd=["/bin/busybox","nc","-w3","127.0.0.1","45876"]

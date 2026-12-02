@@ -16,3 +16,8 @@ x96_disabled_services:
   - rpcbind.service
   - rpcbind.socket
   - wpa_supplicant.service
+# Podman bridge for game servers; nftables blocks it from private ranges.
+x96_games_subnet: 10.89.10.0/24
+# Built locally from files/images/<name>/Containerfile (Debian packages), rebuilt weekly.
+x96_local_images: [openttd, openarena]
+x96_quadlets: [beszel-agent, snowflake-proxy, pumpkin, openttd, openarena]

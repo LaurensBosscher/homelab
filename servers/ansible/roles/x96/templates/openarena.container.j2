@@ -1,0 +1,16 @@
+# Image built locally by x96-rebuild-images (files/images/openarena).
+[Container]
+Image=localhost/x96/openarena:13
+Network=games.network
+PublishPort=27960:27960/udp
+Volume=/var/lib/openarena:/var/games/openarena-server:U
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+[Service]
+MemoryMax=512M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target
