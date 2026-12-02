@@ -1,0 +1,35 @@
+#!/bin/bash
+# Fetch GITOPS_REF of GITOPS_REPO and apply x96.yml and openstick.yml with
+# --tags gitops over SSH. Run by homelab-gitops.service; homelab-gitops-notify
+# reports the result from the files in $state.
+set -euo pipefail
+
+state=/var/lib/homelab-gitops
+repo=$state/repo
+mkdir -p "$state"
+rm -f "$state/commit" "$state/last-run.log"
+
+if [ ! -d "$repo/.git" ]; then
+  git clone --quiet --depth 1 --branch "$GITOPS_REF" "$GITOPS_REPO" "$repo"
+fi
+git -C "$repo" fetch --quiet --depth 1 origin "$GITOPS_REF"
+git -C "$repo" checkout --quiet --force --detach FETCH_HEAD
+git -C "$repo" clean -fdxq
+git -C "$repo" log -1 --format='%H %s' >"$state/commit"
+
+cd "$repo/servers/ansible"
+export PATH=/opt/homelab-gitops/venv/bin:$PATH
+export ANSIBLE_COLLECTIONS_PATH=/opt/homelab-gitops/collections
+export ANSIBLE_NOCOLOR=1 ANSIBLE_RETRY_FILES_ENABLED=0
+
+# One playbook per device: a failure on one still deploys the other.
+# Extra vars beat host_vars: use this box's key and a direct LAN connection
+# instead of the laptop's key and the Bazzite jump host.
+rc=0
+for playbook in x96.yml openstick.yml; do
+  ansible-playbook -i hosts-gitops.ini "$playbook" --tags gitops \
+    -e ansible_ssh_private_key_file=/root/.ssh/id_homelab_gitops \
+    -e 'ansible_ssh_common_args=-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new' \
+    2>&1 | tee -a "$state/last-run.log" || rc=1
+done
+exit "$rc"
