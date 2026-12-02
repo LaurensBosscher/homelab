@@ -1,5 +1,5 @@
 [Container]
-Image=docker.io/henrygd/beszel:0.21.0
+Image=docker.io/henrygd/beszel:0.21.2
 Environment=APP_URL=https://beszel_openstick.bosscher.ch
 Environment=TRUSTED_AUTH_HEADER=Cf-Access-Authenticated-User-Email
 Environment=TRUSTED_PROXY_IPS=10.88.0.1
