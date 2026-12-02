@@ -22,7 +22,7 @@ x96_local_images: [openttd, openarena]
 x96_gitops_repo: https://github.com/LaurensBosscher/homelab.git
 x96_gitops_ref: main
 # renovate: datasource=pypi depName=ansible-core
-x96_gitops_ansible_core_version: "2.20.7"
+x96_gitops_ansible_core_version: "2.22.1"
 x96_gitops_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
 # Heartbeat to the OpenStick's Gatus external endpoint (config on the stick).
 x96_gitops_gatus_url: http://192.168.1.174:8081
