@@ -11,7 +11,8 @@
     "dockerfile",
     "kustomize",
     "kubernetes",
-    "custom.regex"
+    "custom.regex",
+    "quadlet"
   ],
   "dockerfile": {
     "managerFilePatterns": [
@@ -80,7 +81,8 @@
         "kubernetes",
         "argocd",
         "kustomize",
-        "custom.regex"
+        "custom.regex",
+        "quadlet"
       ],
       "matchDatasources": [
         "docker"
@@ -103,7 +105,10 @@
       "allowedVersions": "/^v?[0-9]\\./",
       "description": "Legacy linuxserver tags such as 20.04.1 sort above qBittorrent 5.x"
     }
-  ]
+  ],
+  "quadlet": {
+    "managerFilePatterns": [
+      "/(^|/)servers/.+\\.(container|image|volume)$/"
+    ]
+  }
 }
-
-
