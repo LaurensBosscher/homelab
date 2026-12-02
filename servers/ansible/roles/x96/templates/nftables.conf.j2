@@ -1,0 +1,40 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (roles/x96). Podman/netavark keeps its own tables.
+destroy table inet x96
+
+table inet x96 {
+  set private4 {
+    type ipv4_addr
+    flags interval
+    elements = { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    ip saddr {{ x96_lan_cidr }} tcp dport 22 accept comment "ssh"
+    ip saddr {{ x96_lan_cidr }} udp dport 123 accept comment "chrony"
+    ip saddr {{ x96_beszel_hub_ip }} tcp dport 45876 accept comment "beszel hub (openstick)"
+    ip saddr {{ x96_games_subnet }} meta l4proto { tcp, udp } th dport 53 accept comment "games: aardvark-dns"
+    udp dport { 67, 68, 546, 547 } accept comment "dhcp"
+  }
+
+  # Published game ports are DNATed by netavark, so they are filtered here, not in input.
+  chain forward {
+    type filter hook forward priority filter; policy accept;
+    ct state established,related accept
+    ip daddr {{ x96_games_subnet }} ip saddr != {{ x96_lan_cidr }} drop comment "game ports: LAN only"
+    ip saddr {{ x96_games_subnet }} ip daddr @private4 drop comment "games: no lateral movement"
+  }
+
+  # Host-network containers with UserNS=auto (Snowflake) run as UIDs >= 2^31-1.
+  chain output {
+    type filter hook output priority filter; policy accept;
+    ct state established,related accept
+    meta skuid >= 2147483647 meta l4proto { tcp, udp } th dport 53 accept comment "userns containers: dns"
+    meta skuid >= 2147483647 ip daddr @private4 drop comment "userns containers: no lateral movement"
+  }
+}

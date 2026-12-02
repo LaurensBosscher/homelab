@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/x96). Autologin into labwc; agreety after logout.
+[terminal]
+vt = 7
+
+[initial_session]
+command = "labwc"
+user = "{{ x96_user }}"
+
+[default_session]
+command = "agreety --cmd labwc"
+user = "_greetd"
