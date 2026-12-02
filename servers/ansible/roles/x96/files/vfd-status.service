@@ -1,0 +1,12 @@
+[Unit]
+Description=Front VFD: CPU temperature and load
+After=systemd-modules-load.service
+
+[Service]
+ExecStartPre=/usr/sbin/modprobe openvfd
+ExecStart=/usr/local/bin/vfd-status
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

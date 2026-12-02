@@ -1,0 +1,35 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+- name: Restart zram
+  ansible.builtin.systemd:
+    name: armbian-zram-config
+    state: restarted
+- name: Apply sysctl
+  ansible.builtin.command: sysctl --system
+  changed_when: true
+- name: Reload nftables
+  ansible.builtin.systemd:
+    name: nftables
+    state: reloaded
+- name: Restart vfd-status
+  ansible.builtin.systemd:
+    name: vfd-status
+    state: restarted
+    daemon_reload: true
+- name: Restart openttd
+  ansible.builtin.systemd:
+    name: openttd
+    state: restarted
+    daemon_reload: true
+- name: Restart quadlets
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+    daemon_reload: true
+  loop: [pumpkin.service, beszel-agent.service, snowflake-proxy.service]
+- name: Restart greetd
+  ansible.builtin.systemd:
+    name: greetd
+    state: restarted

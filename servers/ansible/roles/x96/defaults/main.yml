@@ -1,0 +1,18 @@
+---
+x96_user: lbosscher
+x96_timezone: Europe/Zurich
+x96_lan_cidr: 192.168.1.0/24
+# Beszel hub on the OpenStick polls the agent on 45876.
+x96_beszel_hub_ip: 192.168.1.174
+x96_beszel_agent_image: docker.io/henrygd/beszel-agent:0.21.2
+x96_snowflake_image: docker.io/thetorproject/snowflake-proxy:v2.15.4
+# Concurrent clients served by the Snowflake proxy.
+x96_snowflake_capacity: 20
+x96_pumpkin_image: ghcr.io/pumpkin-mc/pumpkin:mc26.1
+# Unused on a wired headless-ish server.
+x96_disabled_services:
+  - openvpn.service
+  - nfs-blkmap.service
+  - rpcbind.service
+  - rpcbind.socket
+  - wpa_supplicant.service

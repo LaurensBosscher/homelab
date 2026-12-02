@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenTTD dedicated server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=openttd
+WorkingDirectory=/var/lib/openttd
+Environment=HOME=/var/lib/openttd
+ExecStart=/usr/games/openttd -D 0.0.0.0:3979 -x
+Restart=on-failure
+RestartSec=10s
+MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

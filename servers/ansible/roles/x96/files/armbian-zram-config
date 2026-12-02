@@ -1,0 +1,6 @@
+# Managed by Ansible (roles/x96). 4 GB box: swap = 100% of RAM, zstd, capped at 50% real RAM.
+ENABLED=true
+ZRAM_PERCENTAGE=100
+MEM_LIMIT_PERCENTAGE=50
+SWAP_ALGORITHM=zstd
+SWAP_PRIORITY=100

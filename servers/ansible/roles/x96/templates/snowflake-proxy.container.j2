@@ -1,0 +1,12 @@
+# Tor Snowflake proxy: relays WebRTC from censored users to Tor's Snowflake bridges.
+# Outbound only; not an exit. Host network so ICE/NAT traversal sees the real interface.
+[Container]
+Image={{ x96_snowflake_image }}
+Network=host
+Exec=-capacity {{ x96_snowflake_capacity }} -summary-interval 1h
+[Service]
+MemoryMax=256M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target

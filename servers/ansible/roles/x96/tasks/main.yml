@@ -1,0 +1,259 @@
+---
+- name: Install packages
+  ansible.builtin.apt:
+    name:
+      - podman
+      - podman-compose
+      - crun
+      - uidmap
+      - slirp4netns
+      - passt
+      - fuse-overlayfs
+      - nftables
+      - busybox
+      - chrony
+      - labwc
+      - waybar
+      - foot
+      - wofi
+      - greetd
+      - fonts-dejavu-core
+      - openttd
+      - openttd-opengfx
+      - openttd-opensfx
+      - openarena-server
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [x96_packages]
+
+- name: Set timezone
+  community.general.timezone:
+    name: "{{ x96_timezone }}"
+  tags: [x96_base]
+
+- name: Set hostname
+  ansible.builtin.hostname:
+    name: x96
+  tags: [x96_base]
+
+# --- memory / tuning ---------------------------------------------------------
+- name: Configure ZRAM
+  ansible.builtin.copy:
+    src: armbian-zram-config
+    dest: /etc/default/armbian-zram-config
+    mode: "0644"
+  notify: Restart zram
+  tags: [x96_tuning]
+
+- name: Enable ZRAM and ramlog
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+  loop: [armbian-zram-config, armbian-ramlog]
+  tags: [x96_tuning]
+
+- name: Install sysctl tuning
+  ansible.builtin.copy:
+    src: 90-x96.conf
+    dest: /etc/sysctl.d/90-x96.conf
+    mode: "0644"
+  notify: Apply sysctl
+  tags: [x96_tuning]
+
+- name: Enable weekly fstrim
+  ansible.builtin.systemd:
+    name: fstrim.timer
+    enabled: true
+    state: started
+  tags: [x96_tuning]
+
+- name: Disable unused services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+  loop: "{{ x96_disabled_services }}"
+  failed_when: false  # unit may be absent after package changes
+  tags: [x96_tuning]
+
+# --- firewall / time ---------------------------------------------------------
+- name: Install nftables ruleset
+  ansible.builtin.copy:
+    src: nftables.conf
+    dest: /etc/nftables.conf
+    mode: "0755"
+    validate: nft -c -f %s
+  notify: Reload nftables
+  tags: [x96_firewall]
+
+- name: Enable nftables
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started
+  tags: [x96_firewall]
+
+- name: Serve NTP to the LAN
+  ansible.builtin.copy:
+    src: chrony-lan.conf
+    dest: /etc/chrony/conf.d/lan.conf
+    mode: "0644"
+  register: x96_chrony
+  tags: [x96_chrony]
+
+- name: Restart chrony
+  ansible.builtin.systemd:
+    name: chrony
+    enabled: true
+    state: "{{ 'restarted' if x96_chrony.changed else 'started' }}"
+  tags: [x96_chrony]
+
+# --- front display -----------------------------------------------------------
+- name: Install openvfd module options
+  ansible.builtin.copy:
+    src: openvfd.conf
+    dest: /etc/modprobe.d/openvfd.conf
+    mode: "0644"
+  notify: Restart vfd-status
+  tags: [x96_vfd]
+
+- name: Install VFD status daemon
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: vfd-status, dest: /usr/local/bin/vfd-status, mode: "0755"}
+    - {src: vfd-status.service, dest: /etc/systemd/system/vfd-status.service, mode: "0644"}
+  notify: Restart vfd-status
+  tags: [x96_vfd]
+
+- name: Enable VFD status daemon
+  ansible.builtin.systemd:
+    name: vfd-status
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [x96_vfd]
+
+# --- desktop -----------------------------------------------------------------
+- name: Configure greetd autologin
+  ansible.builtin.template:
+    src: greetd.toml.j2
+    dest: /etc/greetd/config.toml
+    mode: "0644"
+  notify: Restart greetd
+  tags: [x96_desktop]
+
+- name: Create labwc config dir
+  ansible.builtin.file:
+    path: "/home/{{ x96_user }}/.config/labwc"
+    state: directory
+    owner: "{{ x96_user }}"
+    group: "{{ x96_user }}"
+    mode: "0755"
+  tags: [x96_desktop]
+
+- name: Start waybar with labwc
+  ansible.builtin.copy:
+    src: labwc-autostart
+    dest: "/home/{{ x96_user }}/.config/labwc/autostart"
+    owner: "{{ x96_user }}"
+    group: "{{ x96_user }}"
+    mode: "0644"
+  tags: [x96_desktop]
+
+- name: Allow greeter on the GPU
+  ansible.builtin.user:
+    name: "{{ x96_user }}"
+    groups: [video, render, input]
+    append: true
+  tags: [x96_desktop]
+
+- name: Boot to graphical target
+  ansible.builtin.file:
+    src: /usr/lib/systemd/system/graphical.target
+    dest: /etc/systemd/system/default.target
+    state: link
+  tags: [x96_desktop]
+
+- name: Enable greetd
+  ansible.builtin.systemd:
+    name: greetd
+    enabled: true
+    state: started
+  tags: [x96_desktop]
+
+# --- game servers ------------------------------------------------------------
+- name: Create openttd user
+  ansible.builtin.user:
+    name: openttd
+    system: true
+    home: /var/lib/openttd
+    shell: /usr/sbin/nologin
+  tags: [x96_games]
+
+- name: Install OpenTTD unit
+  ansible.builtin.copy:
+    src: openttd.service
+    dest: /etc/systemd/system/openttd.service
+    mode: "0644"
+  notify: Restart openttd
+  tags: [x96_games]
+
+- name: Enable game servers
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: [openttd, openarena-server]
+  tags: [x96_games]
+
+- name: Create Pumpkin data dir
+  ansible.builtin.file:
+    path: /var/lib/pumpkin
+    state: directory
+    owner: "2613"
+    group: "2613"
+    mode: "0755"
+  tags: [x96_games, x96_quadlets]
+
+# Pumpkin's stdin console busy-loops (~1.5 cores) when stdin is not a TTY.
+# pumpkin.toml is generated on first start; this applies from the second run on.
+- name: Disable Pumpkin stdin console
+  community.general.ini_file:
+    path: /var/lib/pumpkin/pumpkin.toml
+    section: commands
+    option: use_console
+    value: "false"
+    owner: "2613"
+    group: "2613"
+    mode: "0644"
+  notify: Restart quadlets
+  tags: [x96_games, x96_quadlets]
+
+- name: Install quadlets
+  ansible.builtin.template:
+    src: "{{ item }}.container.j2"
+    dest: "/etc/containers/systemd/{{ item }}.container"
+    mode: "0644"
+  loop: [pumpkin, beszel-agent, snowflake-proxy]
+  notify: Restart quadlets
+  tags: [x96_quadlets]
+
+- name: Enable Podman socket for Beszel
+  ansible.builtin.systemd:
+    name: podman.socket
+    enabled: true
+    state: started
+  tags: [x96_quadlets]
+
+- name: Start quadlets
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    daemon_reload: true
+  loop: [pumpkin.service, beszel-agent.service, snowflake-proxy.service]
+  tags: [x96_quadlets]
