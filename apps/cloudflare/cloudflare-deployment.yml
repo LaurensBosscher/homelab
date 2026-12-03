@@ -63,8 +63,12 @@ spec:
             - cloudflared
             - tunnel
             - --no-autoupdate
+            # Post-quantum key agreement only works over QUIC. --post-quantum
+            # makes cloudflared fail instead of falling back to a classical
+            # handshake. Needs outbound UDP 7844.
             - --protocol
-            - http2
+            - quic
+            - --post-quantum
             - --loglevel
             - info
             - --metrics
