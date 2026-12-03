@@ -1,5 +1,5 @@
 # Bridge for game servers. nftables (inet x96) drops new connections from here
-# to private ranges, and only lets the LAN reach the published ports.
+# to private ranges, and only lets x96_public_game_ports in.
 [Network]
 NetworkName=games
 Subnet={{ x96_games_subnet }}

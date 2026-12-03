@@ -1,0 +1,17 @@
+# Image built locally by x96-rebuild-images (files/images/freeciv).
+[Container]
+Image=localhost/x96/freeciv:13
+Network=games.network
+PublishPort=5556:5556/tcp
+Volume=/var/lib/freeciv:/data:U
+Volume=/etc/quadlets/freeciv/server.serv:/etc/freeciv/server.serv:ro
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+[Service]
+MemoryMax=512M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target

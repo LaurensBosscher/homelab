@@ -2,8 +2,19 @@
 x96_user: lbosscher
 x96_timezone: Europe/Zurich
 x96_lan_cidr: 192.168.1.0/24
-# Beszel hub on the OpenStick polls the agent on 45876.
-x96_beszel_hub_ip: 192.168.1.174
+# Static address on eth0 (NetworkManager). The X96 is the LAN's DHCP server
+# (AdGuard Home), so it cannot lease its own address; its DNS is external so it
+# does not depend on itself.
+x96_ip: 192.168.1.116
+x96_gateway: 192.168.1.1
+x96_dns: [1.1.1.1, 9.9.9.9]
+x96_nm_connection: Wired connection 1
+# The OpenStick runs the Beszel hub (polls the agent on 45876) and the
+# Cloudflare tunnel that serves adguard_x96 / zeroclaw_x96.
+x96_openstick_ip: 192.168.1.174
+x96_beszel_hub_ip: "{{ x96_openstick_ip }}"
+# Rootful Podman default bridge (Zeroclaw).
+x96_podman_subnet: 10.88.0.0/16
 # Concurrent clients served by the Snowflake proxy.
 x96_snowflake_capacity: 20
 # Unused on a wired headless-ish server.
@@ -15,8 +26,22 @@ x96_disabled_services:
   - wpa_supplicant.service
 # Podman bridge for game servers; nftables blocks it from private ranges.
 x96_games_subnet: 10.89.10.0/24
+# Published game ports open to the internet (the router forwards these to the X96).
+# Everything else on the games bridge stays unreachable, even from the LAN.
+x96_public_game_ports:
+  - tcp . 3979   # OpenTTD
+  - udp . 3979   # OpenTTD
+  - udp . 27960  # OpenArena
+  - udp . 8303   # DDNet
+  - udp . 30000  # Luanti
+  - tcp . 5556   # Freeciv
+  - tcp . 2100   # Warzone 2100
+  - tcp . 64738  # Mumble
+  - udp . 64738  # Mumble
+# Name shown in the public server lists.
+x96_game_server_name: x96
 # Built locally from files/images/<name>/Containerfile (Debian packages), rebuilt weekly.
-x96_local_images: [openttd, openarena]
+x96_local_images: [openttd, openarena, freeciv, warzone2100, mumble]
 # GitOps: homelab-gitops.timer on this box applies `--tags gitops` from this
 # repo's main to the X96 and the OpenStick every hour (tasks/gitops.yml).
 x96_gitops_repo: https://github.com/LaurensBosscher/homelab.git

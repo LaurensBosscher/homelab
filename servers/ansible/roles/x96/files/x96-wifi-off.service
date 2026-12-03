@@ -1,0 +1,15 @@
+# The AIC8800 WiFi/BT combo has no working driver (enumerates as 8888:8888,
+# firmware never loads). Unbinding its SDIO controller makes mmc-pwrseq assert
+# the chip's reset GPIO and stop the 32 kHz clock: the chip stays powered down.
+# eMMC is ffe07000.mmc and is not touched.
+[Unit]
+Description=Hold unused AIC8800 WiFi/BT chip in reset
+ConditionPathExists=/sys/bus/platform/drivers/meson-gx-mmc/ffe03000.mmc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'echo ffe03000.mmc > /sys/bus/platform/drivers/meson-gx-mmc/unbind'
+
+[Install]
+WantedBy=multi-user.target

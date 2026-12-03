@@ -1,0 +1,22 @@
+#!/bin/sh
+# ZeroClaw runs in the zeroclaw.container quadlet. Its admin endpoints
+# (paircode, reload, shutdown) are restricted to localhost *inside* the
+# container, and the published port reaches the gateway from the podman bridge
+# (10.88.0.1), so a host-side binary always gets 403 "Admin endpoints are
+# restricted to localhost". Exec the container's own binary instead: the
+# request arrives over the gateway's loopback, and the client version always
+# matches the running daemon.
+set -eu
+
+tty_flag=""
+if [ -t 0 ] && [ -t 1 ]; then
+  tty_flag="-t"
+fi
+
+# shellcheck disable=SC2086  # tty_flag must word-split; empty means no flag
+if [ "$(id -u)" -eq 0 ]; then
+  exec podman exec -i $tty_flag zeroclaw /usr/local/bin/zeroclaw --config-dir /zeroclaw-data "$@"
+fi
+
+# shellcheck disable=SC2086
+exec sudo -n podman exec -i $tty_flag zeroclaw /usr/local/bin/zeroclaw --config-dir /zeroclaw-data "$@"

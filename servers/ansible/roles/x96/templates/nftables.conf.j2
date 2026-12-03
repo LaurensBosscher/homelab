@@ -9,6 +9,11 @@ table inet x96 {
     elements = { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 }
   }
 
+  set public_game_ports {
+    type inet_proto . inet_service
+    elements = { {{ x96_public_game_ports | join(', ') }} }
+  }
+
   chain input {
     type filter hook input priority filter; policy drop;
     ct state established,related accept
@@ -19,14 +24,19 @@ table inet x96 {
     ip saddr {{ x96_lan_cidr }} udp dport 123 accept comment "chrony"
     ip saddr {{ x96_beszel_hub_ip }} tcp dport 45876 accept comment "beszel hub (openstick)"
     ip saddr {{ x96_games_subnet }} meta l4proto { tcp, udp } th dport 53 accept comment "games: aardvark-dns"
+    ip saddr {{ x96_lan_cidr }} meta l4proto { tcp, udp } th dport 53 accept comment "adguard: dns"
+    ip saddr {{ x96_lan_cidr }} tcp dport 3000 accept comment "adguard: web ui (lan + openstick tunnel)"
     udp dport { 67, 68, 546, 547 } accept comment "dhcp"
   }
 
   # Published game ports are DNATed by netavark, so they are filtered here, not in input.
+  # Only x96_public_game_ports get through (from anywhere); the bridge can't reach private ranges.
   chain forward {
     type filter hook forward priority filter; policy accept;
     ct state established,related accept
-    ip daddr {{ x96_games_subnet }} ip saddr != {{ x96_lan_cidr }} drop comment "game ports: LAN only"
+    ip daddr {{ x96_games_subnet }} meta l4proto . th dport @public_game_ports accept comment "game ports: public"
+    ip daddr {{ x96_games_subnet }} drop comment "games: nothing else inbound"
+    ip daddr {{ x96_podman_subnet }} tcp dport 42617 ip saddr != {{ x96_openstick_ip }} drop comment "zeroclaw: openstick tunnel only"
     ip saddr {{ x96_games_subnet }} ip daddr @private4 drop comment "games: no lateral movement"
   }
 
