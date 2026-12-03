@@ -1,0 +1,11 @@
+# Mumble server from Debian packages. Rebuilt weekly by x96-rebuild-images.
+FROM docker.io/library/debian:13-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends mumble-server ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --home-dir /data --shell /usr/sbin/nologin mumble
+USER mumble
+ENV HOME=/data
+WORKDIR /data
+EXPOSE 64738/tcp 64738/udp
+ENTRYPOINT ["/usr/sbin/mumble-server", "-fg", "-ini", "/etc/mumble/mumble-server.ini"]

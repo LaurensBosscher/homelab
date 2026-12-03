@@ -1,17 +1,18 @@
 [Container]
+# Built locally (not on a registry); moved from the OpenStick with podman save/load.
+# The quadlets role only pulls an image that is missing, so it never tries to.
 Image=docker.io/library/zeroclaw:v0.8.6-debian-ssh
 ContainerName=zeroclaw
 # distroless image defaults to non-root; native unit ran as root, keep parity
 User=0
-# env overrides FIRST: bind container-non-loopback + acknowledge it (host-side
-# PublishPort on 127.0.0.1 remains the real boundary; require_pairing stays true)
+# env overrides FIRST: bind container-non-loopback + acknowledge it (nftables lets
+# only the OpenStick's tunnel reach the published port; require_pairing stays true)
 Environment=ZEROCLAW_gateway__host=0.0.0.0
 Environment=ZEROCLAW_gateway__allow_public_bind=true
 # secrets via env-file (values unquoted -> safe for podman --env-file)
-EnvironmentFile=/opt/stack/zeroclaw/secrets.env
-# same on-disk layout as native --config-dir: zero file migration
-Volume=/opt/stack/zeroclaw:/zeroclaw-data
-PublishPort=127.0.0.1:42617:42617
+EnvironmentFile=/var/lib/zeroclaw/secrets.env
+Volume=/var/lib/zeroclaw:/zeroclaw-data
+PublishPort={{ x96_ip }}:42617:42617
 # dashboard ships in-image at /usr/share/zeroclawlabs/web/dist; bind mount only
 # replaces /zeroclaw-data, so it stays visible. No AutoUpdate: we pin versions.
 Exec=--config-dir /zeroclaw-data daemon
@@ -22,8 +23,7 @@ HealthRetries=2
 HealthStartPeriod=90s
 HealthOnFailure=kill
 [Service]
-Environment=NETAVARK_FW=iptables
-MemoryMax=150M
+MemoryMax=300M
 Nice=5
 Restart=always
 RestartSec=5s

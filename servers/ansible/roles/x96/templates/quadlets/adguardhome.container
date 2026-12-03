@@ -2,13 +2,15 @@
 # AdGuard Home Next-Gen (github.com/LaurensBosscher/AdGuardHome-Next-Gen), built
 # by its "Next-Gen Docker" workflow. The fork only tags sha-*/master, so the
 # image is pinned by digest; Renovate opens a PR when master's digest moves.
+# LAN DNS on {{ x96_ip }}:53 and the LAN's DHCP server on eth0 (host network).
 Image=ghcr.io/laurensbosscher/adguardhome-next-gen:master@sha256:2f764e35043db4edc98ca958c7b24f7e82024fcc7b7d516b2aef23627747ee84
 Network=host
 AddCapability=NET_RAW
 AddCapability=NET_ADMIN
-Volume=/opt/stack/adguardhome/work:/opt/adguardhome/work
-Volume=/opt/stack/adguardhome/conf:/opt/adguardhome/conf
-Volume=/opt/stack/adguardhome/dhcpcd.conf:/etc/dhcpcd.conf:ro
+Volume=/var/lib/adguardhome/work:/opt/adguardhome/work
+Volume=/var/lib/adguardhome/conf:/opt/adguardhome/conf
+# AdGuard's DHCP check only understands dhcpcd/ifupdown; this tells it eth0 is static.
+Volume=/etc/quadlets/adguardhome/dhcpcd.conf:/etc/dhcpcd.conf:ro
 Volume=/bin/busybox:/bin/busybox:ro
 
 HealthCmd=["/bin/busybox","wget","-q","-O","/dev/null","http://127.0.0.1:3000/"]
@@ -18,8 +20,7 @@ HealthTimeout=10s
 HealthStartPeriod=60s
 HealthOnFailure=kill
 [Service]
-Environment=NETAVARK_FW=iptables
-MemoryMax=150M
+MemoryMax=300M
 Restart=always
 RestartSec=5s
 LogRateLimitIntervalSec=30

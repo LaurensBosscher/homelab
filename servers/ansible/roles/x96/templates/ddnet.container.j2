@@ -1,0 +1,17 @@
+# Image built locally by x96-rebuild-images (files/images/ddnet).
+[Container]
+Image=localhost/x96/ddnet:13
+Network=games.network
+PublishPort=8303:8303/udp
+Volume=/var/lib/ddnet:/data:U
+Volume=/etc/x96/games/ddnet.cfg:/etc/ddnet/server.cfg:ro
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+[Service]
+MemoryMax=256M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target
