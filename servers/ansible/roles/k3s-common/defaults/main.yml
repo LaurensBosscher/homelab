@@ -3,3 +3,11 @@
 k3s_flannel_conf_path: /etc/rancher/k3s/flannel-net-conf.json
 # Must match the k3s cluster CIDR (k3s default).
 k3s_cluster_cidr: 10.42.0.0/16
+# Host directories bind-mounted into pods, as semanage fcontext patterns.
+# They are labelled container_file_t so container_t can use them.
+k3s_container_fcontexts: []
+# Every fcontext this role manages. k3s_local_path_fcontext stays a separate
+# var so hosts can point local-path at a different directory.
+k3s_selinux_fcontexts: >-
+  {{ ([k3s_local_path_fcontext] if k3s_local_path_fcontext is defined else [])
+     + k3s_container_fcontexts }}

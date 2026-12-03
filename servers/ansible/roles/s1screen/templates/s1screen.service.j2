@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+Environment=PYTHONPATH={{ s1screen_dest }}/vendor
 ExecStart=/usr/bin/python3 {{ s1screen_dest }}/s1screen.py --config {{ s1screen_dest }}/config.toml run
 WorkingDirectory={{ s1screen_dest }}
 Restart=always

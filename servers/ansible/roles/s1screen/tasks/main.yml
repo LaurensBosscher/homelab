@@ -4,12 +4,40 @@
   when: not (s1screen_enabled | bool)
   tags: [s1screen]
 
-- name: Install S1 panel Python dependencies (layered / present)
+# Fedora Atomic drops layered packages on every image rebase (the 43->45 move
+# lost python3-numpy and python3-pyserial), so the panel's Python deps live in
+# a vendor dir on /var. The unit puts it on PYTHONPATH; reinstall when an
+# import fails (missing, or stale after a Python minor-version bump).
+- name: Check S1 panel Python dependencies
   ansible.builtin.command:
-    argv: ["rpm", "-q", "python3-pillow", "python3-numpy", "python3-psutil", "python3-requests", "python3-pyserial"]
-  register: s1screen_rpms
+    argv: ["/usr/bin/python3", "-c", "import PIL, numpy, psutil, requests, serial"]
+  environment:
+    PYTHONPATH: "{{ s1screen_dest }}/vendor"
+  register: s1screen_deps
   changed_when: false
-  failed_when: s1screen_rpms.rc != 0
+  failed_when: false
+  check_mode: false
+  tags: [s1screen]
+
+- name: Install S1 panel Python dependencies into vendor dir
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -m
+      - pip
+      - install
+      - --disable-pip-version-check
+      - --no-input
+      - --upgrade
+      - --target
+      - "{{ s1screen_dest }}/vendor"
+      - pillow
+      - numpy
+      - psutil
+      - requests
+      - pyserial
+  when: s1screen_deps.rc != 0
+  notify: Restart s1screen
   tags: [s1screen]
 
 - name: Ensure s1screen destination exists
