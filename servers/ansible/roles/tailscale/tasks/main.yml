@@ -35,6 +35,37 @@
     enabled: true
   tags: [tailscale]
 
+# 1.106.3 adds ML-KEM-768 to the WireGuard handshake. Peers use it only when
+# both ends run 1.106.3 or later. dnf-automatic only installs security
+# updates, so it never upgrades Tailscale.
+- name: Read Tailscale version
+  ansible.builtin.command: tailscale version
+  register: tailscale_version_output
+  changed_when: false
+  check_mode: false
+  tags: [tailscale]
+
+- name: Upgrade Tailscale to a post-quantum version
+  ansible.builtin.command: tailscale update --yes
+  when: tailscale_version_output.stdout_lines[0] is version(tailscale_min_version, '<')
+  tags: [tailscale]
+
+- name: Read Tailscale version after upgrade
+  ansible.builtin.command: tailscale version
+  register: tailscale_version_after
+  changed_when: false
+  check_mode: false
+  tags: [tailscale]
+
+- name: Assert Tailscale supports post-quantum key exchange
+  ansible.builtin.assert:
+    that: tailscale_version_after.stdout_lines[0] is version(tailscale_min_version, '>=')
+    fail_msg: >-
+      Tailscale {{ tailscale_version_after.stdout_lines[0] }} is older than
+      {{ tailscale_min_version }}. Upgrade it by hand on this host.
+  when: not ansible_check_mode
+  tags: [tailscale]
+
 - name: Read Tailscale preferences
   ansible.builtin.command: tailscale debug prefs
   register: tailscale_preferences

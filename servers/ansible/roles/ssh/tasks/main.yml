@@ -53,6 +53,46 @@
   notify: restart sshd
   tags: [ssh]
 
+# Allow only hybrid post-quantum key exchange. OpenSSH older than 9.0 (or a
+# distro crypto policy) may otherwise pick a classical one. sshd uses the first
+# KexAlgorithms it reads, so a low-numbered drop-in beats sshd_config and the
+# RHEL crypto-policy include. Clients need OpenSSH 8.5 or later.
+- name: List key exchange algorithms supported by OpenSSH
+  ansible.builtin.command: ssh -Q kex
+  register: ssh_supported_kex
+  changed_when: false
+  check_mode: false
+  tags: [ssh]
+
+- name: Pick post-quantum key exchange algorithms
+  ansible.builtin.set_fact:
+    ssh_pq_kex: "{{ ssh_pq_kex_candidates | select('in', ssh_supported_kex.stdout_lines) | list }}"
+  vars:
+    ssh_pq_kex_candidates:
+      - mlkem768x25519-sha256
+      - sntrup761x25519-sha512
+      - sntrup761x25519-sha512@openssh.com
+  tags: [ssh]
+
+- name: Assert OpenSSH supports post-quantum key exchange
+  ansible.builtin.assert:
+    that: ssh_pq_kex | length > 0
+    fail_msg: OpenSSH on this host has no post-quantum key exchange. Upgrade OpenSSH.
+  tags: [ssh]
+
+- name: Allow only post-quantum SSH key exchange
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/01-pq-kex.conf
+    content: |
+      # Managed by Ansible (ssh role).
+      KexAlgorithms {{ ssh_pq_kex | join(',') }}
+    owner: root
+    group: root
+    mode: "0600"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: restart sshd
+  tags: [ssh]
+
 - name: Ensure sshd running
   ansible.builtin.systemd:
     name: sshd

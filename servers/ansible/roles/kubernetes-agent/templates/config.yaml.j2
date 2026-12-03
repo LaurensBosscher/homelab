@@ -11,6 +11,8 @@ prefer-bundled-bin: true
 node-name: {{ inventory_hostname }}
 
 flannel-iface: {{ cluster_network_interface }}
+# WireGuard backend with a preshared key (k3s-common writes this file).
+flannel-conf: {{ k3s_flannel_conf_path }}
 
 kubelet-arg:
   - "config=/etc/rancher/k3s/kubelet-config.yaml"
