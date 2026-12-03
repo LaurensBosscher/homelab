@@ -37,7 +37,8 @@
 
 # 1.106.3 adds ML-KEM-768 to the WireGuard handshake. Peers use it only when
 # both ends run 1.106.3 or later. dnf-automatic only installs security
-# updates, so it never upgrades Tailscale.
+# updates, so it never upgrades Tailscale. On bazzite Tailscale is part of the
+# rpm-ostree image, so `tailscale update` cannot replace it.
 - name: Read Tailscale version
   ansible.builtin.command: tailscale version
   register: tailscale_version_output
@@ -47,7 +48,9 @@
 
 - name: Upgrade Tailscale to a post-quantum version
   ansible.builtin.command: tailscale update --yes
-  when: tailscale_version_output.stdout_lines[0] is version(tailscale_min_version, '<')
+  when:
+    - ansible_facts.pkg_mgr == 'dnf'
+    - tailscale_version_output.stdout_lines[0] is version(tailscale_min_version, '<')
   tags: [tailscale]
 
 - name: Read Tailscale version after upgrade
@@ -63,7 +66,20 @@
     fail_msg: >-
       Tailscale {{ tailscale_version_after.stdout_lines[0] }} is older than
       {{ tailscale_min_version }}. Upgrade it by hand on this host.
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - ansible_facts.pkg_mgr == 'dnf'
+  tags: [tailscale]
+
+- name: Warn that the image-managed Tailscale is not post-quantum
+  ansible.builtin.debug:
+    msg: >-
+      Tailscale {{ tailscale_version_after.stdout_lines[0] }} comes from the OS
+      image and is older than {{ tailscale_min_version }}. Tailnet traffic to
+      this host uses classical key exchange until the image ships a newer one.
+  when:
+    - ansible_facts.pkg_mgr != 'dnf'
+    - tailscale_version_after.stdout_lines[0] is version(tailscale_min_version, '<')
   tags: [tailscale]
 
 - name: Read Tailscale preferences
