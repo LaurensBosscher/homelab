@@ -23,6 +23,13 @@ spec:
       containers:
         - name: restic
           image: restic/restic:0.20.0
+          # London nodes run SELinux enforcing: kubelet labels each PVC dir
+          # with the owning pod's MCS categories, which the restic pod's own
+          # categories cannot read. spc_t bypasses MCS (unconfined) without
+          # making the container fully privileged. No effect where SELinux is off.
+          securityContext:
+            seLinuxOptions:
+              type: spc_t
           command: ["/bin/sh", "/scripts/backup-loop.sh"]
           env:
             - name: TZ
