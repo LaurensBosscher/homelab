@@ -35,13 +35,12 @@ x96_public_game_ports:
   - udp . 8303   # DDNet
   - udp . 30000  # Luanti
   - tcp . 5556   # Freeciv
-  - tcp . 2100   # Warzone 2100
   - tcp . 64738  # Mumble
   - udp . 64738  # Mumble
 # Name shown in the public server lists.
 x96_game_server_name: x96
 # Built locally from files/images/<name>/Containerfile (Debian packages), rebuilt weekly.
-x96_local_images: [openttd, openarena, freeciv, warzone2100, mumble]
+x96_local_images: [openttd, openarena, freeciv, mumble]
 # GitOps: homelab-gitops.timer on this box applies `--tags gitops` from this
 # repo's main to the X96 and the OpenStick every hour (tasks/gitops.yml).
 x96_gitops_repo: https://github.com/LaurensBosscher/homelab.git
