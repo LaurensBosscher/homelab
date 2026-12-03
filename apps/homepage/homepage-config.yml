@@ -410,15 +410,15 @@ data:
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/beszel.png
                 siteMonitor: https://beszel_openstick.bosscher.ch
             - AdGuard Home:
-                href: https://adguard_openstick.bosscher.ch
+                href: https://adguard_x96.bosscher.ch
                 description: Network-wide ads & tracker blocking DNS
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/adguard-home.png
-                siteMonitor: https://adguard_openstick.bosscher.ch
+                siteMonitor: https://adguard_x96.bosscher.ch
             - Zeroclaw:
-                href: https://zeroclaw_openstick.bosscher.ch
-                description: OpenStick AI agent
+                href: https://zeroclaw_x96.bosscher.ch
+                description: X96 AI agent
                 icon: https://avatars.githubusercontent.com/u/261820148?s=48&v=4
-                siteMonitor: https://zeroclaw_openstick.bosscher.ch
+                siteMonitor: https://zeroclaw_x96.bosscher.ch
     bookmarks.yaml: |
         - Developer:
             - GitHub:

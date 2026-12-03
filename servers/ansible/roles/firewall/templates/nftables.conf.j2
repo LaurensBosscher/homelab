@@ -15,6 +15,10 @@ table inet homelab {
     ct state { established, related } accept comment "Established/related"
     ct state invalid drop comment "Drop invalid conntrack state"
 
+    # DHCP replies are broadcast (or unicast from :67 to :68) and never match
+    # the conntrack rule above; without this a DHCP host loses its lease.
+    udp sport 67 udp dport 68 accept comment "DHCP client replies"
+
     # --- Drop common scan flag patterns (new TCP only) ---
     ct state new tcp flags & (fin|syn|rst|psh|ack|urg) == 0 counter drop comment "Drop NULL scan"
     ct state new tcp flags & (fin|syn) == (fin|syn) counter drop comment "Drop SYN-FIN scan"

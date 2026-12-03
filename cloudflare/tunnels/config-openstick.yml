@@ -12,7 +12,8 @@
   service: http://localhost:8888
 - hostname: beszel_openstick.bosscher.ch
   service: http://localhost:8090
-- hostname: adguard_openstick.bosscher.ch
-  service: http://localhost:3000
-- hostname: zeroclaw_openstick.bosscher.ch
-  service: http://localhost:42617
+# Served by the X96 (192.168.1.116), proxied through this tunnel.
+- hostname: adguard_x96.bosscher.ch
+  service: http://192.168.1.116:3000
+- hostname: zeroclaw_x96.bosscher.ch
+  service: http://192.168.1.116:42617

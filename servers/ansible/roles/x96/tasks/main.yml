@@ -34,6 +34,23 @@
     name: x96
   tags: [x96_base]
 
+# --- network -----------------------------------------------------------------
+# Static eth0: the X96 is the LAN's DHCP server (AdGuard Home) and cannot lease
+# its own address. Same address as before, so reactivating keeps SSH sessions.
+- name: Configure static eth0
+  community.general.nmcli:
+    conn_name: "{{ x96_nm_connection }}"
+    ifname: eth0
+    type: ethernet
+    method4: manual
+    ip4: "{{ x96_ip }}/24"
+    gw4: "{{ x96_gateway }}"
+    dns4: "{{ x96_dns }}"
+    dns4_ignore_auto: true
+    state: present
+  notify: Reactivate eth0
+  tags: [x96_network]
+
 # --- memory / tuning ---------------------------------------------------------
 - name: Configure ZRAM
   ansible.builtin.copy:
@@ -295,22 +312,66 @@
     path: "/var/lib/{{ item }}"
     state: directory
     mode: "0755"
-  loop: [pumpkin, openttd, openarena]
+  loop: [openttd, openarena, freeciv, warzone2100, mumble]
   tags: [x96_games, x96_quadlets, gitops]
 
-# Pumpkin's stdin console busy-loops (~1.5 cores) when stdin is not a TTY.
-# pumpkin.toml is generated on first start; this applies from the second run on.
-# Ownership is left alone: the quadlet's :U volume maps it into the user namespace.
-- name: Disable Pumpkin stdin console
+# OpenTTD runs with -x (never writes its config), so this file only holds what is set here.
+- name: List OpenTTD on the public server list
   community.general.ini_file:
-    path: /var/lib/pumpkin/pumpkin.toml
-    section: commands
-    option: use_console
-    value: "false"
-    create: false
-  failed_when: false  # file appears after Pumpkin's first start
-  notify: Restart pumpkin
+    path: /var/lib/openttd/.config/openttd/openttd.cfg
+    section: network
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
+    mode: "0644"
+  loop:
+    - { option: server_game_type, value: public }
+    - { option: server_name, value: "{{ x96_game_server_name }}" }
+  notify: Restart openttd
   tags: [x96_games, x96_quadlets, gitops]
+
+# Mumble registers with the public server list under a password that proves
+# ownership of the listing. Generated once on the box; never in the repo.
+- name: Create Mumble list registration password
+  ansible.builtin.shell:
+    cmd: umask 077 && python3 -c 'import secrets; print(secrets.token_hex(16))' > /var/lib/mumble/.register-password
+    creates: /var/lib/mumble/.register-password
+  tags: [x96_games, x96_quadlets, gitops]
+
+- name: Read Mumble list registration password
+  ansible.builtin.slurp:
+    src: /var/lib/mumble/.register-password
+  register: x96_mumble_register_secret
+  no_log: true
+  tags: [x96_games, x96_quadlets, gitops]
+
+- name: Publish Mumble list registration password
+  ansible.builtin.set_fact:
+    x96_mumble_register_password: "{{ x96_mumble_register_secret.content | b64decode | trim }}"
+  no_log: true
+  tags: [x96_games, x96_quadlets, gitops]
+
+# --- adguard home / zeroclaw ---------------------------------------------------
+# Data moved from the OpenStick's /opt/stack/<name> once, by hand; these only
+# make sure the mount points exist.
+- name: Create AdGuard Home and ZeroClaw data dirs
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/adguardhome/conf, mode: "0755" }
+    - { path: /var/lib/adguardhome/work, mode: "0755" }
+    - { path: /var/lib/zeroclaw, mode: "0700" }
+  tags: [x96_quadlets, gitops]
+
+# Admin endpoints (paircode, reload, ...) are localhost-only inside the container:
+# the wrapper execs the container's own binary (see files/zeroclaw-cli).
+- name: Install ZeroClaw CLI wrapper
+  ansible.builtin.copy:
+    src: zeroclaw-cli
+    dest: /usr/local/bin/zeroclaw
+    mode: "0755"
+  tags: [x96_quadlets, gitops]
 
 - name: Enable Podman socket for Beszel
   ansible.builtin.systemd:

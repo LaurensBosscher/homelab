@@ -1,0 +1,14 @@
+# Managed by Ansible (roles/x96). Mounted read-only; Luanti's save-on-exit fails harmlessly.
+server_name = x96
+server_description = Community Luanti server on the X96
+server_announce = true
+port = 30000
+ipv6_server = false
+max_users = {{ x96_luanti_max_users }}
+# Player with this name gets all privileges.
+name = {{ x96_luanti_admin }}
+disallow_empty_password = true
+enable_damage = true
+enable_pvp = false
+creative_mode = false
+motd = Welcome to the X96 Luanti server.

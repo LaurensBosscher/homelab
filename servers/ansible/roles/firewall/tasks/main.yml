@@ -60,10 +60,13 @@
              | list }}
       tags: [firewall]
 
+    # Fedora/Atomic images (Bazzite reports os_family "Bazzite") load
+    # /etc/sysconfig/nftables.conf via nftables.service; writing
+    # /etc/nftables.conf there starts the unit with zero rules loaded.
     - name: Deploy nftables configuration from template
       ansible.builtin.template:
         src: nftables.conf.j2
-        dest: "{{ '/etc/sysconfig/nftables.conf' if ansible_facts.os_family == 'RedHat' else '/etc/nftables.conf' }}"
+        dest: "{{ '/etc/sysconfig/nftables.conf' if ansible_facts.os_family in ['RedHat', 'Bazzite'] else '/etc/nftables.conf' }}"
         owner: root
         group: root
         mode: "0644"
@@ -76,4 +79,11 @@
         name: nftables
         enabled: true
         state: started
+      tags: [firewall, persistence]
+
+    # A started unit with an empty ruleset is the failure mode this guards:
+    # fail loudly instead of leaving the host unfiltered.
+    - name: Verify the homelab table is loaded
+      ansible.builtin.command: nft list table inet homelab
+      changed_when: false
       tags: [firewall, persistence]

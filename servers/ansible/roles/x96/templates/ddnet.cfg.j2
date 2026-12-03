@@ -1,0 +1,9 @@
+# Managed by Ansible (roles/x96). Runs after the packaged autoexec_server.cfg.
+sv_name "x96"
+sv_map "{{ x96_ddnet_map }}"
+sv_port 8303
+sv_register 1
+sv_test_cmds 0
+sv_max_clients {{ x96_ddnet_max_clients }}
+# No log file on the eMMC; stdout goes to journald.
+logfile ""
