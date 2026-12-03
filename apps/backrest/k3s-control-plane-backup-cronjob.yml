@@ -79,7 +79,13 @@ spec:
                   memory: 64Mi
                 limits:
                   memory: 512Mi
+              # state.db and server/ carry container_var_lib_t / restricted
+              # labels that container_t cannot read; spc_t bypasses SELinux
+              # labelling without making the container fully privileged.
+              # No effect where SELinux is off.
               securityContext:
+                seLinuxOptions:
+                  type: spc_t
                 allowPrivilegeEscalation: false
                 capabilities:
                   drop:

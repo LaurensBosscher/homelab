@@ -164,27 +164,57 @@
   failed_when: false
   tags: [k3s, selinux]
 
-- name: Ensure SELinux fcontext for custom local-path storage
-  ansible.builtin.command: >
-    semanage fcontext -a -t container_file_t {{ k3s_local_path_fcontext | quote }}
-  when:
-    - k3s_selinux_enabled | default(true) | bool
-    - k3s_local_path_fcontext is defined
-  register: k3s_local_path_fcontext_add
+# Container bind mounts need container_file_t. Patterns use the /mnt path:
+# Fedora Atomic symlinks /mnt -> /var/mnt and SELinux's file_contexts.subs
+# maps /var/mnt back to /mnt, so restorecon matches both spellings.
+- name: Ensure SELinux fcontexts for container host paths
+  ansible.builtin.command:
+    argv:
+      - semanage
+      - fcontext
+      - -a
+      - -t
+      - container_file_t
+      - "{{ item }}"
+  loop: "{{ k3s_selinux_fcontexts }}"
+  when: k3s_selinux_enabled | default(true) | bool
+  register: k3s_fcontext_add
   failed_when: false
-  changed_when: k3s_local_path_fcontext_add.rc == 0
+  changed_when: k3s_fcontext_add.rc == 0
   tags: [k3s, selinux]
 
-- name: Modify SELinux fcontext for custom local-path storage if already present
-  ansible.builtin.command: >
-    semanage fcontext -m -t container_file_t {{ k3s_local_path_fcontext | quote }}
+- name: Modify SELinux fcontexts that already exist
+  ansible.builtin.command:
+    argv:
+      - semanage
+      - fcontext
+      - -m
+      - -t
+      - container_file_t
+      - "{{ item.item }}"
+  loop: "{{ k3s_fcontext_add.results | default([]) }}"
   when:
     - k3s_selinux_enabled | default(true) | bool
-    - k3s_local_path_fcontext is defined
-    - k3s_local_path_fcontext_add.rc | default(0) != 0
-  register: k3s_local_path_fcontext_mod
+    - item.rc | default(0) != 0
+  register: k3s_fcontext_mod
   failed_when: false
-  changed_when: k3s_local_path_fcontext_mod.rc == 0
+  changed_when: k3s_fcontext_mod.rc == 0
+  tags: [k3s, selinux]
+
+- name: Restore SELinux labels on container host paths
+  ansible.builtin.command:
+    argv: "{{ ['restorecon', '-Rv'] + k3s_container_paths }}"
+  vars:
+    k3s_container_paths: >-
+      {{ k3s_container_fcontexts
+         | map('regex_replace', '\(/\.\*\)\?$', '')
+         | list }}
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - k3s_container_paths | length > 0
+  register: k3s_container_restorecon
+  changed_when: "'Relabeled' in k3s_container_restorecon.stdout | default('')"
+  failed_when: false
   tags: [k3s, selinux]
 
 - name: Ensure SELinux fcontext for /etc/rancher

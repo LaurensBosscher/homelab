@@ -21,6 +21,13 @@ s1screen_active_weekend_end: "00:00"
 # mount one hostPath on every node.
 k3s_local_path_storage: /var/mnt/data/local-path
 k3s_local_path_fcontext: /mnt/data/local-path(/.*)?
+# The data disk (/dev/sda) is mounted without a filesystem label, so anything
+# outside local-path stayed unlabeled_t/mnt_t and container_t was denied.
+# Covers every hostPath the download-chain pods mount.
+k3s_container_fcontexts:
+  - /mnt/data/downloads(/.*)?
+  - /mnt/data/migrate(/.*)?
+  - /mnt/data/tmp(/.*)?
 # OpenStick USB clients (192.168.5.0/24) may use this host as a backup
 # gateway when the stick's Wi-Fi path is down. The homelab forward chain
 # drops that traffic unless it is allowed, and the router has no route back
