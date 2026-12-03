@@ -1,0 +1,5 @@
+---
+# Custom flannel net-conf passed to k3s as --flannel-conf on every node.
+k3s_flannel_conf_path: /etc/rancher/k3s/flannel-net-conf.json
+# Must match the k3s cluster CIDR (k3s default).
+k3s_cluster_cidr: 10.42.0.0/16

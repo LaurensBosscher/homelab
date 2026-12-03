@@ -47,6 +47,51 @@
     - restart k3s-agent
   tags: [k3s, kubelet]
 
+- name: Decrypt Flannel WireGuard preshared key
+  ansible.builtin.command:
+    argv:
+      - sops
+      - -d
+      - --input-type
+      - dotenv
+      - --output-type
+      - dotenv
+      - "{{ playbook_dir }}/secrets.enc.env"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+  check_mode: false
+  no_log: true
+  register: k3s_flannel_sops
+  tags: [k3s, flannel]
+
+# The preshared key is mixed into every WireGuard handshake. It is symmetric,
+# so the pod overlay stays confidential even if Curve25519 is broken later.
+# A node with a different key cannot reach pods on the other nodes, so roll
+# this out to all nodes in the same run.
+- name: Write Flannel WireGuard config with preshared key
+  ansible.builtin.copy:
+    dest: "{{ k3s_flannel_conf_path }}"
+    content: "{{ k3s_flannel_conf | to_nice_json }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    k3s_flannel_conf:
+      Network: "{{ k3s_cluster_cidr }}"
+      EnableIPv4: true
+      EnableIPv6: false
+      Backend:
+        Type: wireguard
+        PersistentKeepaliveInterval: 25
+        PSK: "{{ (k3s_flannel_sops.stdout | regex_search('(?m)^FLANNEL_WIREGUARD_PSK=(.+)$', '\\1'))[0] }}"
+  no_log: true
+  notify:
+    - restart k3s
+    - restart k3s-agent
+  tags: [k3s, flannel]
+
 - name: Upgrade K3s to specified version
   when: k3s_version is defined
   block:

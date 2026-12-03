@@ -3,6 +3,9 @@
 flannel-backend: wireguard-native
 flannel-external-ip: true
 flannel-iface: {{ cluster_network_interface }}
+# Overrides the generated wireguard-native config to add a preshared key
+# (k3s-common writes this file). Every node must use the same key.
+flannel-conf: {{ k3s_flannel_conf_path }}
 
 prefer-bundled-bin: true
 
