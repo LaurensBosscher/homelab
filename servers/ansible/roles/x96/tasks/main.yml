@@ -312,7 +312,7 @@
     path: "/var/lib/{{ item }}"
     state: directory
     mode: "0755"
-  loop: [openttd, openarena, freeciv, warzone2100, mumble]
+  loop: [openttd, openarena, freeciv, mumble]
   tags: [x96_games, x96_quadlets, gitops]
 
 # OpenTTD runs with -x (never writes its config), so this file only holds what is set here.

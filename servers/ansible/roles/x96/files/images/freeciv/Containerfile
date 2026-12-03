@@ -1,7 +1,8 @@
 # Freeciv 3.1 server from Debian packages. Rebuilt weekly by x96-rebuild-images.
 FROM docker.io/library/debian:13-slim
+# ca-certificates: the metaserver (meta.freeciv.org) is HTTPS.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends freeciv-server \
+ && apt-get install -y --no-install-recommends freeciv-server ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --home-dir /data --shell /usr/sbin/nologin freeciv
 USER freeciv
