@@ -63,6 +63,19 @@
     path: /etc/NetworkManager/dnsmasq-shared.d/usb0.conf
     state: absent
 
+# NM's dnsmasq (127.0.0.1) gets no upstream from NM: usb0 is static without DNS
+# and Wi-Fi ignores auto DNS. Without these the host can't resolve, so podman
+# can't pull images. Same servers as the containers below.
+- name: Give host dnsmasq upstream resolvers
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (roles/openstick).
+      server=192.168.1.116
+      server=192.168.1.1
+    dest: /etc/NetworkManager/dnsmasq.d/upstream.conf
+    mode: "0644"
+  notify: restart nm dnsmasq
+
 # Host dnsmasq listens on 127.0.0.1 only, and usb0 no longer runs a resolver.
 - name: Point container DNS at AdGuard (X96) and the router
   ansible.builtin.copy:
