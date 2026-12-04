@@ -1,0 +1,72 @@
+name: Build and Push ZeroClaw SSH Container (arm64)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'zeroclaw-ssh/**'
+      - '.github/workflows/build-zeroclaw-ssh.yml'
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/zeroclaw-ssh
+
+jobs:
+  build-and-push:
+    # Native arm64 runner: the X96 is the only consumer, no QEMU needed.
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tag = upstream base tag (FROM line), so a Renovate bump of the
+      # Dockerfile produces a new tag that Renovate then rolls into the quadlet.
+      - name: Read base tag
+        id: base
+        run: echo "tag=$(sed -n 's/^FROM [^:]*:\([^ ]*\).*/\1/p' zeroclaw-ssh/Dockerfile)" >> "$GITHUB_OUTPUT"
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,prefix=
+            type=raw,value=${{ steps.base.outputs.tag }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./zeroclaw-ssh
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=zeroclaw-ssh
+          cache-to: type=gha,mode=max,scope=zeroclaw-ssh
+
+  notify-failure:
+    needs: [build-and-push]
+    if: failure()
+    uses: ./.github/workflows/notify-telegram-on-failure.yml
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    with:
+      parent_workflow: ${{ github.workflow }}

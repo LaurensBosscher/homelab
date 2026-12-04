@@ -8,4 +8,4 @@ USER mumble
 ENV HOME=/data
 WORKDIR /data
 EXPOSE 64738/tcp 64738/udp
-ENTRYPOINT ["/usr/sbin/mumble-server", "-fg", "-ini", "/etc/mumble/mumble-server.ini"]
+ENTRYPOINT ["/usr/bin/mumble-server", "-fg", "-ini", "/etc/mumble/mumble-server.ini"]

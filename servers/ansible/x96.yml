@@ -3,6 +3,8 @@
 - name: Configure X96 Max+
   hosts: x96_server
   become: true
+  # Run notified handlers (nftables reload) even when a later task fails.
+  force_handlers: true
   roles:
     - role: x96
       tags: [x96]
