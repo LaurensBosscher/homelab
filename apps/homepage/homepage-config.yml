@@ -475,6 +475,29 @@ data:
             - Freeciv:
                 description: "Turn-based strategy, server x96 on port 5556"
                 icon: https://raw.githubusercontent.com/freeciv/freeciv/main/data/icons/128x128/freeciv-server.png
+            # Counters come from the proxy's metrics via snowflake-stats.socket
+            # on the X96 (roles/x96) and reset when the proxy restarts.
+            - Snowflake:
+                href: https://snowflake.torproject.org/
+                description: Tor Snowflake proxy, relays censored users to Tor
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/tor.png
+                widgets:
+                  - type: customapi
+                    url: http://192.168.1.116:9910/
+                    refreshInterval: 60000
+                    mappings:
+                      - field: connections
+                        label: Connections
+                        format: number
+                      - field: inbound_bytes
+                        label: Received
+                        format: bytes
+                      - field: outbound_bytes
+                        label: Sent
+                        format: bytes
+                      - field: uptime
+                        label: Since restart
+                        format: duration
     bookmarks.yaml: |
         - Developer:
             - GitHub:
