@@ -399,6 +399,9 @@ data:
                 description: Uptime monitoring (OpenStick + X96)
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/gatus.png
                 siteMonitor: https://gatus_openstick.bosscher.ch
+                widgets:
+                  - type: gatus
+                    url: http://192.168.1.174:8081
             - Dozzle:
                 href: https://dozzle_openstick.bosscher.ch
                 description: Docker log viewer
@@ -420,6 +423,37 @@ data:
                 description: AI agent
                 icon: https://avatars.githubusercontent.com/u/261820148?s=48&v=4
                 siteMonitor: https://zeroclaw_x96.bosscher.ch
+        # Public game servers on the X96. GameDig queries them from the homepage
+        # pod over the LAN; Freeciv has no GameDig protocol, so no widget.
+        - Community servers:
+            - OpenTTD:
+                description: "Transport tycoon, server x96 on port 3979"
+                icon: https://raw.githubusercontent.com/OpenTTD/OpenTTD/master/media/openttd.128.png
+                widgets:
+                  - type: gamedig
+                    serverType: openttd
+                    url: tcp://192.168.1.116:3979
+                    # OpenTTD reports no map name.
+                    fields: ["status", "players", "ping"]
+            - OpenArena:
+                description: "Arena shooter, server x96 on port 27960"
+                icon: mdi-target
+                widgets:
+                  - type: gamedig
+                    serverType: openarena
+                    url: udp://192.168.1.116:27960
+                    fields: ["status", "players", "map"]
+            - Mumble:
+                description: "Voice chat on port 64738"
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/mumble.png
+                widgets:
+                  - type: gamedig
+                    serverType: mumble
+                    url: udp://192.168.1.116:64738
+                    fields: ["status", "players", "ping"]
+            - Freeciv:
+                description: "Turn-based strategy, server x96 on port 5556"
+                icon: https://raw.githubusercontent.com/freeciv/freeciv/main/data/icons/128x128/freeciv-server.png
     bookmarks.yaml: |
         - Developer:
             - GitHub:
