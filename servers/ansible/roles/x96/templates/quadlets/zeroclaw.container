@@ -1,7 +1,7 @@
 [Container]
 # Upstream Debian variant + openssh-client, built natively for arm64 by
 # .github/workflows/build-zeroclaw-ssh.yml (zeroclaw-ssh/Dockerfile).
-Image=ghcr.io/laurensbosscher/zeroclaw-ssh:v0.8.6-debian
+Image=ghcr.io/laurensbosscher/zeroclaw-ssh:v0.9.0-debian
 ContainerName=zeroclaw
 # distroless image defaults to non-root; native unit ran as root, keep parity
 User=0
