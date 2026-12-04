@@ -1,0 +1,13 @@
+# Managed by Ansible (roles/x96). Snowflake proxy counters as JSON for Homepage.
+# nftables (inet x96) limits this port to the LAN.
+[Unit]
+Description=Snowflake proxy stats (JSON)
+
+[Socket]
+ListenStream={{ x96_snowflake_stats_port }}
+Accept=yes
+MaxConnections=8
+MaxConnectionsPerSource=4
+
+[Install]
+WantedBy=sockets.target

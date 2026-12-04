@@ -17,6 +17,11 @@
   ansible.builtin.systemd:
     name: nftables
     state: reloaded
+- name: Restart snowflake-stats socket
+  ansible.builtin.systemd:
+    name: snowflake-stats.socket
+    state: restarted
+    daemon_reload: true
 - name: Restart vfd-status
   ansible.builtin.systemd:
     name: vfd-status

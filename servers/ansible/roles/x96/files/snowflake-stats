@@ -1,0 +1,73 @@
+#!/usr/bin/python3
+"""Serve the Snowflake proxy's Prometheus counters as one JSON object.
+
+Started once per connection by snowflake-stats.socket (Accept=yes); fd 0 is the
+client. The counters restart from zero when the proxy restarts.
+Usage: snowflake-stats <metrics-url>
+"""
+
+import json
+import socket
+import sys
+import time
+import urllib.request
+
+# Prometheus series -> (JSON field, multiplier). Series that differ only in labels
+# are summed. Despite their names, the traffic series are in KB (bytes / 1000, see
+# formatTraffic in proxy/lib/util.go) and only grow once per -summary-interval.
+FIELDS = {
+    "tor_snowflake_proxy_connections_total": ("connections", 1),
+    "tor_snowflake_proxy_connection_timeouts_total": ("timeouts", 1),
+    "tor_snowflake_proxy_traffic_inbound_bytes_total": ("inbound_bytes", 1000),
+    "tor_snowflake_proxy_traffic_outbound_bytes_total": ("outbound_bytes", 1000),
+}
+
+
+def parse(text: str) -> dict[str, int]:
+    stats = {field: 0 for field, _ in FIELDS.values()}
+    started = time.time()
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        series, _, value = line.rpartition(" ")
+        name = series.split("{", 1)[0]
+        if name == "process_start_time_seconds":
+            started = float(value)
+        elif name in FIELDS:
+            field, multiplier = FIELDS[name]
+            stats[field] += int(float(value)) * multiplier
+    # Seconds the counters have been running: they reset when the proxy restarts.
+    stats["uptime"] = int(time.time() - started)
+    return stats
+
+
+def main() -> None:
+    client = socket.socket(fileno=0)
+    client.settimeout(5)
+    # Read the request before answering: closing on unread data resets the connection.
+    request = b""
+    try:
+        while b"\r\n\r\n" not in request and len(request) < 8192:
+            chunk = client.recv(1024)
+            if not chunk:
+                break
+            request += chunk
+    except TimeoutError:
+        pass
+    try:
+        with urllib.request.urlopen(sys.argv[1], timeout=5) as response:
+            body = json.dumps(parse(response.read().decode()))
+        status = "200 OK"
+    except OSError as error:
+        print(f"snowflake-stats: {error}", file=sys.stderr)
+        body = json.dumps({"error": "snowflake proxy metrics unavailable"})
+        status = "503 Service Unavailable"
+    client.sendall(
+        f"HTTP/1.0 {status}\r\nContent-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}".encode()
+    )
+    client.shutdown(socket.SHUT_WR)
+
+
+if __name__ == "__main__":
+    main()
