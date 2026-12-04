@@ -3,7 +3,7 @@
 # by its "Next-Gen Docker" workflow. The fork only tags sha-*/master, so the
 # image is pinned by digest; Renovate opens a PR when master's digest moves.
 # LAN DNS on {{ x96_ip }}:53 and the LAN's DHCP server on eth0 (host network).
-Image=ghcr.io/laurensbosscher/adguardhome-next-gen:master@sha256:2f764e35043db4edc98ca958c7b24f7e82024fcc7b7d516b2aef23627747ee84
+Image=ghcr.io/laurensbosscher/adguardhome-next-gen:master@sha256:eecd151fc0704227219f76b7769bdc3a52e57a0d127c45e6a4d567f08b84c556
 Network=host
 AddCapability=NET_RAW
 AddCapability=NET_ADMIN
