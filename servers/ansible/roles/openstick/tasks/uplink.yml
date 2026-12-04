@@ -33,24 +33,29 @@
 # The router reserves .174 for the Wi-Fi MAC, so Wi-Fi holds no IPv4 of its own
 # (a DHCP lease would collide with Bazzite's proxy ARP). stick-uplink adds .174
 # there when USB fails; until then manage the stick via Bazzite (192.168.5.1).
+# IPv6 is link-local: with "auto" NM waits for an RA this LAN never sends, fails
+# activation after 30 s and leaves Wi-Fi disconnected, so there is no fallback.
 # NM "shared" mode on usb0 rejects routed traffic, so both ends are static.
-- name: Read NetworkManager IPv4 methods
-  ansible.builtin.command: nmcli -g ipv4.method connection show {{ item }}
-  loop: [Laurens, usb]
-  register: openstick_ipv4_methods
+- name: Read NetworkManager IP methods
+  ansible.builtin.command: nmcli -g {{ item.field }} connection show {{ item.conn }}
+  loop:
+    - { conn: Laurens, field: ipv4.method }
+    - { conn: Laurens, field: ipv6.method }
+    - { conn: usb, field: ipv4.method }
+  register: openstick_ip_methods
   changed_when: false
 
 # Detached: reapplying a link can drop the SSH session this play runs over.
 - name: Make Wi-Fi standby-only and usb0 static
   ansible.builtin.shell: >-
     nmcli connection modify Laurens ipv4.method disabled ipv4.addresses ""
-    ipv4.gateway "" ipv4.dns "" &&
+    ipv4.gateway "" ipv4.dns "" ipv6.method link-local &&
     nmcli connection modify usb ipv4.method manual ipv4.addresses 192.168.5.1/24 &&
-    nmcli device reapply wlan0; nmcli device reapply usb0; sleep 3;
+    nmcli connection up Laurens; nmcli device reapply usb0; sleep 3;
     /usr/local/sbin/stick-uplink
   async: 60
   poll: 0
-  when: openstick_ipv4_methods.results | map(attribute='stdout') | list != ['disabled', 'manual']
+  when: openstick_ip_methods.results | map(attribute='stdout') | list != ['disabled', 'link-local', 'manual']
   changed_when: true
 
 - name: Remove shared-mode DHCP config for usb0

@@ -24,5 +24,7 @@ tunnel_notifications = create_tunnel_notifications(tunnels=tunnels)
 access = create_access()
 pulumi.export("access_agent_client_id", access.service_token.client_id)
 pulumi.export("access_agent_client_secret", access.service_token.client_secret)
+# Public; copied into servers/ansible/roles/cloudflare-ssh-ca/defaults/main.yml.
+pulumi.export("ssh_ca_public_key", access.ssh_ca.public_key)
 
 _ = (zones, dns, dmarc, r2, tunnels, tunnel_notifications, access)

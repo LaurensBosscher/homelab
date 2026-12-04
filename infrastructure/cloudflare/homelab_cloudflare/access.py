@@ -40,6 +40,7 @@ class Access:
     service_token: cloudflare.ZeroTrustAccessServiceToken
     policies: dict[str, cloudflare.ZeroTrustAccessPolicy]
     applications: dict[str, cloudflare.ZeroTrustAccessApplication]
+    ssh_ca: cloudflare.ZeroTrustAccessShortLivedCertificate
 
 
 def _policy_import(acct: str, policy_id: str) -> str:
@@ -433,10 +434,42 @@ def create_access() -> Access:
         ],
         opts=resource_opts(import_id=_account_import(acct, _APP_SHARED_JAGODA)),
     )
+    # Exact hostnames win over *.bosscher.ch. Same policies as the wildcard;
+    # this app exists for its CA: `cloudflared access ssh --short-lived-cert`
+    # gets a certificate whose principal is the email prefix. sshd on the
+    # stick and the X96 trusts the CA (servers/ansible/roles/cloudflare-ssh-ca).
+    ssh_hostnames = ["ssh_openstick.bosscher.ch", "ssh_x96.bosscher.ch"]
+    applications["ssh"] = cloudflare.ZeroTrustAccessApplication(
+        "access-app-ssh",
+        account_id=acct,
+        name="SSH (short-lived certificates)",
+        type="self_hosted",
+        domain=ssh_hostnames[0],
+        destinations=_public_destinations(ssh_hostnames),
+        session_duration="730h",
+        app_launcher_visible=False,
+        auto_redirect_to_identity=False,
+        allow_authenticate_via_warp=False,
+        enable_binding_cookie=False,
+        http_only_cookie_attribute=True,
+        options_preflight_bypass=False,
+        policies=[
+            _binding(policies["homelab-agents"], 1),
+            _binding(policies["allow-laurensbosscher-nl"], 2),
+        ],
+        opts=resource_opts(),
+    )
+    ssh_ca = cloudflare.ZeroTrustAccessShortLivedCertificate(
+        "access-ssh-ca",
+        account_id=acct,
+        app_id=applications["ssh"].id,
+        opts=resource_opts(),
+    )
 
     return Access(
         identity_provider=identity_provider,
         service_token=service_token,
         policies=policies,
         applications=applications,
+        ssh_ca=ssh_ca,
     )
