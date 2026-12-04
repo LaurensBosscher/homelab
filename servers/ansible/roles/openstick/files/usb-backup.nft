@@ -1,0 +1,10 @@
+destroy table ip stick-backup
+table ip stick-backup {
+  chain postrouting {
+    # Before netavark's masquerade (srcnat): masquerade would pick 192.168.5.1,
+    # which hosts that only allow the stick's LAN address drop. Bazzite routes
+    # .174 back over USB, so container traffic leaves as .174.
+    type nat hook postrouting priority srcnat - 5; policy accept;
+    oifname "usb0" ip saddr != { 192.168.5.0/24, 192.168.1.174 } snat to 192.168.1.174 comment "stick egress as LAN address"
+  }
+}

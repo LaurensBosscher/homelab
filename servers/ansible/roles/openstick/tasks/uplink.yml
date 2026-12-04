@@ -1,0 +1,70 @@
+---
+# Wi-Fi TX on this stick is stuck at 1 Mbit/s, so the LAN address (.174) lives
+# on usb0 and Bazzite routes it (roles/firewall, openstick-uplink). Wi-Fi keeps
+# a DHCP management address and takes .174 back if USB stops answering.
+- name: Install USB NAT exemption for the LAN address
+  ansible.builtin.copy:
+    src: usb-backup.nft
+    dest: /etc/nftables.d/usb-backup.nft
+    mode: "0644"
+    validate: nft -c -f %s
+  notify: load usb-backup nft
+
+- name: Install USB uplink reconciler
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: stick-uplink, dest: /usr/local/sbin/stick-uplink, mode: "0755" }
+    - { src: stick-uplink.service, dest: /etc/systemd/system/stick-uplink.service, mode: "0644" }
+    - { src: stick-uplink.timer, dest: /etc/systemd/system/stick-uplink.timer, mode: "0644" }
+
+- name: Flush handlers before moving the address
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable USB uplink reconciler
+  ansible.builtin.systemd:
+    name: stick-uplink.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# The router reserves .174 for the Wi-Fi MAC, so Wi-Fi holds no IPv4 of its own
+# (a DHCP lease would collide with Bazzite's proxy ARP). stick-uplink adds .174
+# there when USB fails; until then manage the stick via Bazzite (192.168.5.1).
+# NM "shared" mode on usb0 rejects routed traffic, so both ends are static.
+- name: Read NetworkManager IPv4 methods
+  ansible.builtin.command: nmcli -g ipv4.method connection show {{ item }}
+  loop: [Laurens, usb]
+  register: openstick_ipv4_methods
+  changed_when: false
+
+# Detached: reapplying a link can drop the SSH session this play runs over.
+- name: Make Wi-Fi standby-only and usb0 static
+  ansible.builtin.shell: >-
+    nmcli connection modify Laurens ipv4.method disabled ipv4.addresses ""
+    ipv4.gateway "" ipv4.dns "" &&
+    nmcli connection modify usb ipv4.method manual ipv4.addresses 192.168.5.1/24 &&
+    nmcli device reapply wlan0; nmcli device reapply usb0; sleep 3;
+    /usr/local/sbin/stick-uplink
+  async: 60
+  poll: 0
+  when: openstick_ipv4_methods.results | map(attribute='stdout') | list != ['disabled', 'manual']
+  changed_when: true
+
+- name: Remove shared-mode DHCP config for usb0
+  ansible.builtin.file:
+    path: /etc/NetworkManager/dnsmasq-shared.d/usb0.conf
+    state: absent
+
+# Host dnsmasq listens on 127.0.0.1 only, and usb0 no longer runs a resolver.
+- name: Point container DNS at AdGuard (X96) and the router
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (roles/openstick).
+      [containers]
+      dns_servers = ["192.168.1.116", "192.168.1.1"]
+    dest: /etc/containers/containers.conf.d/oz-dns.conf
+    mode: "0644"
+  notify: restart openstick containers

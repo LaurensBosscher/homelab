@@ -1,0 +1,7 @@
+[Unit]
+Description=Keep the LAN address on USB while Bazzite answers there
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/stick-uplink

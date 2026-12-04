@@ -87,3 +87,47 @@
       ansible.builtin.command: nft list table inet homelab
       changed_when: false
       tags: [firewall, persistence]
+
+    # The stick's usb0 is static (NM shared mode rejected routed traffic), so
+    # this end no longer gets a DHCP lease from it.
+    - name: Read OpenStick USB connection
+      ansible.builtin.shell: >-
+        c=$(nmcli -g GENERAL.CONNECTION device show {{ firewall_openstick_usb_interface }}) &&
+        echo "$c" && nmcli -g ipv4.method connection show "$c"
+      register: firewall_openstick_usb_conn
+      changed_when: false
+      when: firewall_openstick_backup | default(false)
+      tags: [firewall, openstick_uplink]
+
+    - name: Give the OpenStick USB link a static address
+      ansible.builtin.command:
+        argv: [sh, -c, 'nmcli connection modify "$1" ipv4.method manual ipv4.addresses 192.168.5.242/24 ipv4.never-default yes && nmcli device reapply "$2"', _,
+               "{{ firewall_openstick_usb_conn.stdout_lines[0] }}", "{{ firewall_openstick_usb_interface }}"]
+      when:
+        - firewall_openstick_backup | default(false)
+        - firewall_openstick_usb_conn.stdout_lines[1] != 'manual'
+      changed_when: true
+      tags: [firewall, openstick_uplink]
+
+    # The stick's LAN address (.174) is routed over USB while the stick answers
+    # there: proxy ARP on the LAN NIC plus a /32 route. Reconciled every 10 s.
+    - name: Install OpenStick USB uplink reconciler
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: openstick-uplink.j2, dest: /usr/local/sbin/openstick-uplink, mode: "0755" }
+        - { src: openstick-uplink.service.j2, dest: /etc/systemd/system/openstick-uplink.service, mode: "0644" }
+        - { src: openstick-uplink.timer.j2, dest: /etc/systemd/system/openstick-uplink.timer, mode: "0644" }
+      when: firewall_openstick_backup | default(false)
+      tags: [firewall, openstick_uplink]
+
+    - name: Enable OpenStick USB uplink reconciler
+      ansible.builtin.systemd:
+        name: openstick-uplink.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: firewall_openstick_backup | default(false)
+      tags: [firewall, openstick_uplink]

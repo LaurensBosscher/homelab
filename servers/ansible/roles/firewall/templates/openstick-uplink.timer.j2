@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile the OpenStick USB uplink every 10 seconds
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
