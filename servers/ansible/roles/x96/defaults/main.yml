@@ -17,6 +17,9 @@ x96_beszel_hub_ip: "{{ x96_openstick_ip }}"
 x96_podman_subnet: 10.88.0.0/16
 # Concurrent clients served by the Snowflake proxy.
 x96_snowflake_capacity: 20
+# Proxy metrics on loopback, and the JSON view of them that Homepage reads.
+x96_snowflake_metrics_port: 9999
+x96_snowflake_stats_port: 9910
 # Unused on a wired headless-ish server.
 x96_disabled_services:
   - openvpn.service

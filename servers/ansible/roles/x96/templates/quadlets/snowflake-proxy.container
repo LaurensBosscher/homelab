@@ -4,7 +4,9 @@
 [Container]
 Image=docker.io/thetorproject/snowflake-proxy:v2.15.4
 Network=host
-Exec=-capacity {{ x96_snowflake_capacity }} -summary-interval 1h
+# Metrics stay on loopback; snowflake-stats.socket serves them to the LAN as JSON.
+# Traffic counters only update at each summary, hence 10m rather than the 1h default.
+Exec=-capacity {{ x96_snowflake_capacity }} -summary-interval 10m -metrics -metrics-address 127.0.0.1 -metrics-port {{ x96_snowflake_metrics_port }}
 UserNS=auto
 DropCapability=all
 NoNewPrivileges=true
