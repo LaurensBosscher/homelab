@@ -11,6 +11,10 @@
   ansible.builtin.import_tasks: uplink.yml
   tags: [openstick, openstick_uplink]
 
+- name: Configure OpenStick Cloudflare tunnel
+  ansible.builtin.import_tasks: cloudflared.yml
+  tags: [openstick, openstick_cloudflared]
+
 # Every file in templates/quadlets is a unit; add or delete one to add or remove a
 # service. Also applied hourly by the X96 GitOps runner (tag gitops).
 - name: Configure OpenStick quadlets
@@ -20,10 +24,6 @@
     quadlets_src: "{{ playbook_dir }}/roles/openstick/templates/quadlets"
     quadlets_config_src: "{{ playbook_dir }}/roles/openstick/templates/quadlet-config"
   tags: [openstick, openstick_quadlets, gitops]
-
-- name: Configure OpenStick Cloudflare tunnel
-  ansible.builtin.import_tasks: cloudflared.yml
-  tags: [openstick, openstick_cloudflared]
 
 - name: Authorize the X96 GitOps runner
   ansible.posix.authorized_key:

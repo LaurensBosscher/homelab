@@ -39,3 +39,8 @@
   ansible.builtin.systemd:
     name: ssh
     state: reloaded
+- name: Restart cloudflared
+  ansible.builtin.systemd:
+    name: cloudflared.service
+    state: restarted
+    daemon_reload: true

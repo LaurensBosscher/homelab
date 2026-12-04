@@ -1,9 +1,8 @@
 ---
-- name: Require the cloudflared binary
-  ansible.builtin.command:
-    argv: [/usr/bin/cloudflared, version]
-  changed_when: false
-  tags: [openstick, openstick_cloudflared]
+# cloudflared runs as a quadlet (templates/quadlets/cloudflared.container);
+# Renovate bumps its image. These tasks write its token and remove the old
+# native install. They run before the quadlets: the native
+# /etc/systemd/system/cloudflared.service would shadow the quadlet's unit.
 
 - name: Ensure cloudflared config directory exists
   ansible.builtin.file:
@@ -14,61 +13,67 @@
     mode: "0755"
   tags: [openstick, openstick_cloudflared]
 
-- name: Install cloudflared service
-  ansible.builtin.copy:
-    src: cloudflared.service
-    dest: /etc/systemd/system/cloudflared.service
-    owner: root
-    group: root
-    mode: "0644"
-  notify: restart cloudflared
-  tags: [openstick, openstick_cloudflared]
-
-- name: Install cloudflared update service
-  ansible.builtin.copy:
-    src: cloudflared-update.service
-    dest: /etc/systemd/system/cloudflared-update.service
-    owner: root
-    group: root
-    mode: "0644"
-  notify: reload systemd
-  tags: [openstick, openstick_cloudflared]
-
-- name: Install cloudflared update timer
-  ansible.builtin.copy:
-    src: cloudflared-update.timer
-    dest: /etc/systemd/system/cloudflared-update.timer
-    owner: root
-    group: root
-    mode: "0644"
-  notify: reload systemd
-  tags: [openstick, openstick_cloudflared]
-
 - name: Install Cloudflare tunnel token
   ansible.builtin.copy:
-    dest: /etc/cloudflared/token
+    dest: /etc/cloudflared/tunnel.env
     owner: root
     group: root
     mode: "0600"
-    content: "{{ openstick_cloudflared_token }}"
+    content: "TUNNEL_TOKEN={{ openstick_cloudflared_token }}\n"
   no_log: true
   notify: restart cloudflared
   tags: [openstick, openstick_cloudflared]
 
-- name: Reload systemd before enabling cloudflared
-  ansible.builtin.meta: flush_handlers
+- name: Find native cloudflared unit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/cloudflared.service
+  register: openstick_cloudflared_native
   tags: [openstick, openstick_cloudflared]
 
-- name: Enable cloudflared
+- name: Stop native cloudflared
   ansible.builtin.systemd:
-    name: cloudflared.service
-    enabled: true
-    state: started
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+  loop: [cloudflared.service, cloudflared-update.timer]
+  when: openstick_cloudflared_native.stat.exists
+  failed_when: false # the update timer may be absent
   tags: [openstick, openstick_cloudflared]
 
-- name: Set cloudflared update timer state
+- name: Remove native cloudflared install
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/cloudflared.service
+    - /etc/systemd/system/cloudflared-update.service
+    - /etc/systemd/system/cloudflared-update.timer
+    - /etc/cloudflared/token
+    - /etc/apt/sources.list.d/cloudflared.list
+    - /usr/share/keyrings/cloudflare-main.gpg
+    # Only added the cloudflared origin; 51zerostick-auto-updates sets the rest.
+    - /etc/apt/apt.conf.d/51local-auto-upgrades
+    - /usr/local/etc/cloudflared
+  tags: [openstick, openstick_cloudflared]
+
+- name: Drop the cloudflared origin from unattended-upgrades
+  ansible.builtin.lineinfile:
+    path: /etc/apt/apt.conf.d/51zerostick-auto-updates
+    regexp: 'o=cloudflared'
+    state: absent
+  tags: [openstick, openstick_cloudflared]
+
+- name: Remove the cloudflared package
+  ansible.builtin.apt:
+    name: cloudflared
+    state: absent
+    purge: true
+  tags: [openstick, openstick_cloudflared]
+
+# Not flush_handlers: that would also run "restart cloudflared" before the
+# quadlet unit exists.
+- name: Reload systemd before the quadlet takes the unit name
   ansible.builtin.systemd:
-    name: cloudflared-update.timer
-    enabled: "{{ openstick_cloudflared_auto_update | bool }}"
-    state: "{{ 'started' if (openstick_cloudflared_auto_update | bool) else 'stopped' }}"
+    daemon_reload: true
+  when: openstick_cloudflared_native.stat.exists
   tags: [openstick, openstick_cloudflared]

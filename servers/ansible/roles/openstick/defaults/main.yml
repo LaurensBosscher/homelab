@@ -4,7 +4,4 @@
 openstick_zram_enable: true
 openstick_earlyoom_enable: true
 
-# The update units are installed, but the timer is disabled on the stick.
-openstick_cloudflared_auto_update: false
-
 openstick_secrets_file: "{{ playbook_dir }}/secrets.enc.env"

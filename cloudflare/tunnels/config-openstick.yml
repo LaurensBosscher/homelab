@@ -1,18 +1,24 @@
+# Two connectors run this tunnel: the OpenStick and the X96 (both quadlets,
+# cloudflared.container). Either may take a request, so every service uses a
+# LAN address, never localhost.
+# OpenStick (192.168.1.174)
 - hostname: ssh_openstick.bosscher.ch
-  service: ssh://localhost:22
+  service: ssh://192.168.1.174:22
 - hostname: gatus_openstick.bosscher.ch
-  service: http://localhost:8081
-# Dozzle itself is not in this repo (OpenStick localhost:8888).
+  service: http://192.168.1.174:8081
+# Dozzle itself is not in this repo (OpenStick port 8888).
 # Its container needs:
 #   DOZZLE_AUTH_PROVIDER=forward-proxy
 #   DOZZLE_AUTH_HEADER_USER=Cf-Access-Authenticated-User-Email
 #   DOZZLE_AUTH_HEADER_EMAIL=Cf-Access-Authenticated-User-Email
 #   DOZZLE_AUTH_HEADER_NAME=Cf-Access-Authenticated-User-Email
 - hostname: dozzle_openstick.bosscher.ch
-  service: http://localhost:8888
+  service: http://192.168.1.174:8888
 - hostname: beszel_openstick.bosscher.ch
-  service: http://localhost:8090
-# Served by the X96 (192.168.1.116), proxied through this tunnel.
+  service: http://192.168.1.174:8090
+# X96 (192.168.1.116)
+- hostname: ssh_x96.bosscher.ch
+  service: ssh://192.168.1.116:22
 - hostname: adguard_x96.bosscher.ch
   service: http://192.168.1.116:3000
 - hostname: zeroclaw_x96.bosscher.ch

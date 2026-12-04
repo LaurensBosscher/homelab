@@ -407,6 +407,11 @@
     state: started
   tags: [x96_quadlets, gitops]
 
+# Before the quadlets: cloudflared.container needs its token file to start.
+- name: Configure Cloudflare tunnel connector
+  ansible.builtin.import_tasks: cloudflared.yml
+  tags: [x96_cloudflared]
+
 # Every file in templates/quadlets is a unit; add or delete one to add or remove a
 # service. Applied hourly by the GitOps runner below (tag gitops).
 - name: Configure quadlets

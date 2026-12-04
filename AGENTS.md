@@ -148,7 +148,7 @@ iifname "eth0" tcp dport 30000-32767 accept comment "NodePorts"
 ### Adding New App
 1. Create `apps/<app-name>/` with deployment, service, PVC
 2. Add homepage entry: `apps/homepage/homepage-config.yml`
-3. Add DNS route: `cloudflare/tunnels/config.yml` (cluster) or `config-openstick.yml` (OpenStick)
+3. Add DNS route: `cloudflare/tunnels/config.yml` (cluster) or `config-openstick.yml` (OpenStick/X96; both run a connector, so use LAN addresses, never `localhost`)
 4. Add health check: `apps/gatus/gatus-configmap.yml`
 5. ArgoCD auto-deploys
 
