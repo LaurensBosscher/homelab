@@ -412,12 +412,33 @@ data:
                 description: Server metrics hub (OpenStick + X96)
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/beszel.png
                 siteMonitor: https://beszel_openstick.bosscher.ch
+                # Homepage logs in as a hub superuser (homepage@home.bosscher.ch).
+                widgets:
+                  - type: beszel
+                    url: http://192.168.1.174:8090
+                    username: "{{HOMEPAGE_VAR_BESZEL_OPENSTICK_USER}}"
+                    password: "{{HOMEPAGE_VAR_BESZEL_OPENSTICK_PASSWORD}}"
+                    version: 2
+                    systemId: Openstick
+                    fields: ["name", "cpu", "memory", "temp"]
+                  - type: beszel
+                    url: http://192.168.1.174:8090
+                    username: "{{HOMEPAGE_VAR_BESZEL_OPENSTICK_USER}}"
+                    password: "{{HOMEPAGE_VAR_BESZEL_OPENSTICK_PASSWORD}}"
+                    version: 2
+                    systemId: X96
+                    fields: ["name", "cpu", "memory", "temp"]
         - X96:
             - AdGuard Home:
                 href: https://adguard_x96.bosscher.ch
                 description: LAN DNS & DHCP, ad & tracker blocking
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/adguard-home.png
                 siteMonitor: https://adguard_x96.bosscher.ch
+                widgets:
+                  - type: adguard
+                    url: http://192.168.1.116:3000
+                    username: "{{HOMEPAGE_VAR_ADGUARD_X96_USER}}"
+                    password: "{{HOMEPAGE_VAR_ADGUARD_X96_PASSWORD}}"
             - Zeroclaw:
                 href: https://zeroclaw_x96.bosscher.ch
                 description: AI agent
