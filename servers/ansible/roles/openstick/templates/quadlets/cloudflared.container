@@ -1,0 +1,18 @@
+# One of two connectors of the OpenStick tunnel; the X96 runs the other. Ingress
+# is cloudflare/tunnels/config-openstick.yml (LAN addresses, pushed by GH Actions).
+# Host network: it reaches the stick's own services and sshd directly.
+[Container]
+Image=docker.io/cloudflare/cloudflared:2026.12.0
+Network=host
+# TUNNEL_TOKEN, written by tasks/cloudflared.yml (not GitOps: needs sops).
+EnvironmentFile=/etc/cloudflared/tunnel.env
+Exec=tunnel run
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+[Service]
+MemoryMax=128M
+Restart=always
+RestartSec=5s
+[Install]
+WantedBy=multi-user.target
