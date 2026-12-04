@@ -35,6 +35,11 @@ k3s_container_fcontexts:
 firewall_openstick_backup: true
 firewall_openstick_usb_cidr: 192.168.5.0/24
 firewall_lan_interface: enp2s0
+# The stick's LAN address is routed over USB (its Wi-Fi TX is stuck at 1 Mbit/s):
+# Bazzite proxy-ARPs it on the LAN while the stick answers on USB.
+firewall_openstick_usb_interface: enp0s20f0u4
+firewall_openstick_usb_ip: 192.168.5.1
+firewall_openstick_lan_ip: 192.168.1.174
 # Hub and agent images built from LaurensBosscher/beszel kubernetes-support.
 # The token file is created on the host from the beszel-agent ServiceAccount
 # and is not stored in git.

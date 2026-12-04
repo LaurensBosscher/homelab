@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile the USB uplink every 10 seconds
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

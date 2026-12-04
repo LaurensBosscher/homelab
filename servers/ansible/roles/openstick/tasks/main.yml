@@ -7,6 +7,10 @@
   ansible.builtin.import_tasks: memory.yml
   tags: [openstick, openstick_memory]
 
+- name: Route the LAN address over USB
+  ansible.builtin.import_tasks: uplink.yml
+  tags: [openstick, openstick_uplink]
+
 # Every file in templates/quadlets is a unit; add or delete one to add or remove a
 # service. Also applied hourly by the X96 GitOps runner (tag gitops).
 - name: Configure OpenStick quadlets

@@ -17,3 +17,13 @@
     name: cloudflared.service
     state: restarted
     daemon_reload: true
+
+- name: load usb-backup nft
+  ansible.builtin.command:
+    argv: [nft, -f, /etc/nftables.d/usb-backup.nft]
+  changed_when: true
+
+- name: restart openstick containers
+  ansible.builtin.shell: >-
+    systemctl restart $(podman ps --format '{{ "{{" }}.Labels.PODMAN_SYSTEMD_UNIT{{ "}}" }}' | grep .)
+  changed_when: true

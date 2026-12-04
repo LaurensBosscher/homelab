@@ -1,0 +1,25 @@
+#!/bin/sh
+# Managed by Ansible (roles/openstick). Keeps the LAN address on usb0, routed
+# by Bazzite, while Bazzite answers there; otherwise moves it back to Wi-Fi.
+# The Wi-Fi profile itself only holds a DHCP management address.
+IP=192.168.1.174
+GW=192.168.5.242
+if ping -c1 -W2 -I usb0 "$GW" >/dev/null 2>&1 ||
+   ping -c1 -W2 -I usb0 "$GW" >/dev/null 2>&1; then
+  ip addr del "$IP/24" dev wlan0 2>/dev/null && echo "USB up: moved $IP to usb0"
+  ip route del default via 192.168.1.1 dev wlan0 metric 50 2>/dev/null
+  ip addr replace "$IP/32" dev usb0
+  ip route replace 192.168.1.0/24 via "$GW" dev usb0 src "$IP" metric 50
+  ip route replace default via "$GW" dev usb0 src "$IP" metric 50
+else
+  ip route del default via "$GW" dev usb0 metric 50 2>/dev/null
+  ip route del 192.168.1.0/24 via "$GW" dev usb0 metric 50 2>/dev/null
+  ip addr del "$IP/32" dev usb0 2>/dev/null && echo "USB down: moving $IP to wlan0"
+  if ! ip -4 addr show dev wlan0 | grep -q " $IP/"; then
+    ip addr add "$IP/24" dev wlan0
+    # An ARP request from .174 refreshes the router's cache entry.
+    ping -c1 -W2 -I "$IP" 192.168.1.1 >/dev/null 2>&1
+  fi
+  ip route replace default via 192.168.1.1 dev wlan0 src "$IP" metric 50
+fi
+exit 0

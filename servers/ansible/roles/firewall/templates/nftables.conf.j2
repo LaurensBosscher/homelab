@@ -106,6 +106,8 @@ table inet homelab {
 
 {% if firewall_openstick_backup | default(false) %}
     ip saddr {{ firewall_openstick_usb_cidr }} oifname "{{ firewall_lan_interface }}" accept comment "OpenStick USB backup egress"
+    iifname "{{ firewall_openstick_usb_interface }}" ip saddr {{ firewall_openstick_lan_ip }} accept comment "OpenStick LAN address over USB"
+    oifname "{{ firewall_openstick_usb_interface }}" ip daddr {{ firewall_openstick_lan_ip }} accept comment "OpenStick LAN address over USB"
 {% endif %}
 
     # Default: block new inbound WAN -> pods (prevents accidental NodePort exposure on eth0).
