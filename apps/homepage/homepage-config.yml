@@ -396,7 +396,7 @@ data:
         - OpenStick:
             - Gatus:
                 href: https://gatus_openstick.bosscher.ch
-                description: OpenStick uptime monitoring
+                description: Uptime monitoring (OpenStick + X96)
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/gatus.png
                 siteMonitor: https://gatus_openstick.bosscher.ch
             - Dozzle:
@@ -406,17 +406,18 @@ data:
                 siteMonitor: https://dozzle_openstick.bosscher.ch
             - Beszel:
                 href: https://beszel_openstick.bosscher.ch
-                description: Server metrics hub
+                description: Server metrics hub (OpenStick + X96)
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/beszel.png
                 siteMonitor: https://beszel_openstick.bosscher.ch
+        - X96:
             - AdGuard Home:
                 href: https://adguard_x96.bosscher.ch
-                description: Network-wide ads & tracker blocking DNS
+                description: LAN DNS & DHCP, ad & tracker blocking
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/adguard-home.png
                 siteMonitor: https://adguard_x96.bosscher.ch
             - Zeroclaw:
                 href: https://zeroclaw_x96.bosscher.ch
-                description: X96 AI agent
+                description: AI agent
                 icon: https://avatars.githubusercontent.com/u/261820148?s=48&v=4
                 siteMonitor: https://zeroclaw_x96.bosscher.ch
     bookmarks.yaml: |
