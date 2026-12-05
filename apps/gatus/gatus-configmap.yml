@@ -236,8 +236,15 @@ data:
 
       - name: listenarr
         group: media
-        url: "http://listenarr.listenarr.svc.cluster.local:4545"
+        # Exercise the unauthenticated readiness API, not the SPA shell. The
+        # public hostname sits behind the *.bosscher.ch Access app, so a public
+        # check would follow a 302 to the Access login and see 200 there; this
+        # in-cluster URL checks the origin that the tunnel points at instead.
+        url: "http://listenarr.listenarr.svc.cluster.local:4545/api/v1/system/ready"
         interval: 5m
+        client:
+          # Do not follow a redirect into a login or SPA page and count its 200.
+          ignore-redirect: true
         conditions:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
