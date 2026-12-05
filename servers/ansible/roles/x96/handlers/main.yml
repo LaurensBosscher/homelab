@@ -10,7 +10,7 @@
   ansible.builtin.systemd:
     name: armbian-zram-config
     state: restarted
-- name: Restart journald
+- name: restart journald
   ansible.builtin.systemd:
     name: systemd-journald
     state: restarted
