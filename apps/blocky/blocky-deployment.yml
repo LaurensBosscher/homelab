@@ -24,6 +24,7 @@ spec:
         app: blocky
         app.kubernetes.io/name: blocky
     spec:
+      automountServiceAccountToken: false
       # Upstream and list hosts resolve here, never via CoreDNS (that forwards back to Blocky).
       dnsPolicy: None
       dnsConfig:

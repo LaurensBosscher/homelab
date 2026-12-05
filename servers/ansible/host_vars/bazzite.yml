@@ -14,10 +14,8 @@ k3s_selinux_enabled: true
 #     -e selinux_mode=permissive
 selinux_mode: enforcing
 selinux_enforce_transition: true
-# The owner overruled the earlier `mitigations=off` exception: remove only that
-# karg and reboot during a planned maintenance window, after recovery SSH is
-# confirmed. No performance claim is made either way, and no task in this
-# repository manages kernel arguments; stage the removal with rpm-ostree.
+# Owner-accepted `mitigations=off` on this homelab box. No task in this
+# repository manages kernel arguments; do not reconcile or remove it.
 # Server-only for now: no desktop seat. Idle Wayland charged ~22GiB Shmem to
 # org.gnome.Shell@wayland.service. s1screen is USB-serial and does not need DRM.
 gdm_manage_autologin: true

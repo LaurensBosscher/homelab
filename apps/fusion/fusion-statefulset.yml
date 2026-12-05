@@ -15,6 +15,7 @@ spec:
       labels:
         app: fusion
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: "OnRootMismatch"

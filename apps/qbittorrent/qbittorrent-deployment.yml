@@ -39,10 +39,12 @@ spec:
           image: qmcgaw/gluetun:v3.41
           restartPolicy: Always
           securityContext:
-            privileged: true
+            # NET_ADMIN + host /dev/net/tun is enough for WireGuard; full
+            # privileged was never shown to be required (review C).
+            privileged: false
             capabilities:
               add: ["NET_ADMIN"]
-            allowPrivilegeEscalation: true
+            allowPrivilegeEscalation: false
           lifecycle:
             postStart:
               exec:

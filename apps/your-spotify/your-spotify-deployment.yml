@@ -12,6 +12,7 @@ spec:
         app.kubernetes.io/name: your-spotify-server
         app.kubernetes.io/part-of: your-spotify
     spec:
+      automountServiceAccountToken: false
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -99,6 +100,7 @@ spec:
         app.kubernetes.io/name: your-spotify-web
         app.kubernetes.io/part-of: your-spotify
     spec:
+      automountServiceAccountToken: false
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -168,6 +170,7 @@ spec:
         app.kubernetes.io/name: your-spotify-mongo
         app.kubernetes.io/part-of: your-spotify
     spec:
+      automountServiceAccountToken: false
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

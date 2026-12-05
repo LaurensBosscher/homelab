@@ -17,6 +17,7 @@ spec:
         app: questarr
         app.kubernetes.io/part-of: questarr
     spec:
+      automountServiceAccountToken: false
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
