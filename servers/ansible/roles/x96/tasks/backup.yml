@@ -1,0 +1,29 @@
+---
+# Nightly restic backup to Backblaze B2 (templates/x96-backup.j2). The GitOps
+# runner keeps the script, notifier and units current. The credentials in
+# /etc/x96/backup.env come from backup-secrets.yml, which needs sops and is
+# applied from the laptop; the service has ConditionPathExists on that file, so
+# the timer does nothing until the first backup is configured.
+
+- name: Install backup script
+  ansible.builtin.template:
+    src: x96-backup.j2
+    dest: /usr/local/sbin/x96-backup
+    mode: "0755"
+
+- name: Install backup notifier and units
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: x96-backup-notify, dest: /usr/local/sbin/x96-backup-notify, mode: "0755"}
+    - {src: x96-backup.service, dest: /etc/systemd/system/x96-backup.service, mode: "0644"}
+    - {src: x96-backup.timer, dest: /etc/systemd/system/x96-backup.timer, mode: "0644"}
+
+- name: Enable backup timer
+  ansible.builtin.systemd:
+    name: x96-backup.timer
+    enabled: true
+    state: started
+    daemon_reload: true

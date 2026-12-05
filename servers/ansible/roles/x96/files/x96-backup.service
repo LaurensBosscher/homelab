@@ -1,0 +1,22 @@
+[Unit]
+Description=Nightly restic backup of the X96 to Backblaze B2
+Wants=network-online.target
+After=network-online.target
+# Skipped, not failed, until backup-secrets.yml has installed the credentials.
+ConditionPathExists=/etc/x96/backup.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/x96/backup.env
+# Telegram and Gatus settings for x96-backup-notify (absent before the GitOps
+# runner is installed).
+EnvironmentFile=-/etc/homelab-gitops/env
+# systemd sets no $HOME: give restic a persistent cache so it does not re-read
+# the repository index from B2 on every run.
+CacheDirectory=x96-backup
+Environment=RESTIC_CACHE_DIR=/var/cache/x96-backup
+ExecStart=/usr/local/sbin/x96-backup
+ExecStopPost=/usr/local/sbin/x96-backup-notify
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
