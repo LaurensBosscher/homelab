@@ -23,6 +23,11 @@
     name: ssh
     state: reloaded
 
+- name: restart journald
+  ansible.builtin.systemd:
+    name: systemd-journald
+    state: restarted
+
 # One unit loads both nftables files at boot; restarting it reapplies them
 # without flushing netavark's tables. On a first --check run the unit does not
 # exist yet, so check mode never tries to restart it.

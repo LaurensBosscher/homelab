@@ -1,0 +1,74 @@
+---
+# The stick's journal was volatile. Keep it across reboots, but inside a fixed
+# size/retention budget: the USB flash endurance is unknown, so the budget is
+# enforced rather than inferred from a wear estimate.
+- name: Ensure journald drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [openstick, openstick_logging, gitops]
+
+- name: Install the bounded persistent journald drop-in
+  ansible.builtin.template:
+    src: journald.conf.j2
+    dest: /etc/systemd/journald.conf.d/99-homelab-journal.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart journald
+  tags: [openstick, openstick_logging, gitops]
+
+- name: Apply the journald drop-in before verifying it
+  ansible.builtin.meta: flush_handlers
+  tags: [openstick, openstick_logging, gitops]
+
+# Drop-ins are read after the main file and the last assignment of a key wins,
+# so the tail of cat-config is the effective configuration.
+- name: Compute effective journald settings
+  ansible.builtin.shell: |
+    set -o pipefail
+    systemd-analyze cat-config systemd/journald.conf |
+      awk -F= '
+        /^[[:space:]]*(Storage|SystemMaxUse|SystemMaxFileSize|SystemMaxFiles|MaxRetentionSec|SyncIntervalSec)[[:space:]]*=/ {
+          key = $1
+          gsub(/[[:space:]]/, "", key)
+          value = $2
+          sub(/^[[:space:]]+/, "", value)
+          sub(/[[:space:]]+$/, "", value)
+          effective[key] = value
+        }
+        END { for (key in effective) print key "=" effective[key] }
+      ' | sort
+  register: openstick_journald_effective
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+  tags: [openstick, openstick_logging, gitops]
+
+- name: Assert the journald budget is effective
+  ansible.builtin.assert:
+    that:
+      - "'Storage=persistent' in openstick_journald_effective.stdout_lines"
+      - >-
+        ("SystemMaxUse=" ~ openstick_journal_system_max_use)
+        in openstick_journald_effective.stdout_lines
+      - >-
+        ("SystemMaxFileSize=" ~ openstick_journal_system_max_file_size)
+        in openstick_journald_effective.stdout_lines
+      - >-
+        ("SystemMaxFiles=" ~ openstick_journal_system_max_files)
+        in openstick_journald_effective.stdout_lines
+      - >-
+        ("MaxRetentionSec=" ~ openstick_journal_max_retention)
+        in openstick_journald_effective.stdout_lines
+      - >-
+        ("SyncIntervalSec=" ~ openstick_journal_sync_interval)
+        in openstick_journald_effective.stdout_lines
+    fail_msg: >-
+      journald is not using the managed bounded drop-in. Effective settings:
+      {{ openstick_journald_effective.stdout_lines | default([]) | join(', ') }}
+  when: not ansible_check_mode
+  tags: [openstick, openstick_logging, gitops]

@@ -1,0 +1,12 @@
+# Managed by Ansible (roles/x96).
+#
+# Armbian already keeps durable logs outside journald: rsyslog writes to
+# /var/log, which armbian-ramlog holds on tmpfs and syncs to /var/log.hdd with
+# weekly/four-file rotation. A persistent journal would duplicate those
+# messages on the eMMC, so keep journald volatile with a fixed RAM cap instead.
+[Journal]
+Storage=volatile
+RuntimeMaxUse={{ x96_journal_runtime_max_use }}
+RuntimeMaxFileSize={{ x96_journal_runtime_max_file_size }}
+RuntimeMaxFiles={{ x96_journal_runtime_max_files }}
+SyncIntervalSec={{ x96_journal_sync_interval }}

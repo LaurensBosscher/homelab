@@ -30,6 +30,12 @@ x96_disabled_services:
   - rpcbind.service
   - rpcbind.socket
   - wpa_supplicant.service
+# Journald stays volatile: armbian-ramlog + rsyslog is the durable log path.
+# These caps bound RAM use and rotation; no journal writes go to the eMMC.
+x96_journal_runtime_max_use: 64M
+x96_journal_runtime_max_file_size: 8M
+x96_journal_runtime_max_files: 8
+x96_journal_sync_interval: 5m
 # Podman bridge for game servers; nftables blocks it from private ranges.
 x96_games_subnet: 10.89.10.0/24
 # Published game ports open to the internet (the router forwards these to the X96).
