@@ -1,4 +1,17 @@
----
+- name: Detect rpm-ostree immutable root
+  ansible.builtin.stat:
+    path: /run/ostree-booted
+  register: crowdsec_ostree_booted
+  tags: [crowdsec, security, bouncers, firewall, whitelist, collections, console, kubernetes]
+
+- name: Skip CrowdSec package management on rpm-ostree hosts
+  ansible.builtin.debug:
+    msg: >-
+      CrowdSec packages are not installed via dnf on rpm-ostree (Bazzite).
+      Layer them with rpm-ostree if this host should run CrowdSec.
+  when: crowdsec_ostree_booted.stat.exists
+  tags: [crowdsec, security, bouncers, firewall]
+
 - name: Check if CrowdSec repo file exists
   ansible.builtin.stat:
     path: /etc/yum.repos.d/crowdsec_crowdsec.repo
@@ -10,19 +23,25 @@
     url: https://install.crowdsec.net
     dest: /tmp/crowdsec-install.sh
     mode: "0755"
-  when: not crowdsec_repo_file.stat.exists
+  when:
+    - not crowdsec_repo_file.stat.exists
+    - not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, security]
 
 - name: Add CrowdSec repositories
   ansible.builtin.command: /tmp/crowdsec-install.sh
-  when: not crowdsec_repo_file.stat.exists
+  when:
+    - not crowdsec_repo_file.stat.exists
+    - not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, security]
 
 - name: Clean up install script
   ansible.builtin.file:
     path: /tmp/crowdsec-install.sh
     state: absent
-  when: not crowdsec_repo_file.stat.exists
+  when:
+    - not crowdsec_repo_file.stat.exists
+    - not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, security]
 
 - name: Install CrowdSec
@@ -31,6 +50,7 @@
     state: present
     update_cache: yes
   notify: restart crowdsec
+  when: not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, security]
 
 - name: Install CrowdSec firewall bouncer
@@ -39,6 +59,7 @@
     state: present
     update_cache: yes
   notify: restart crowdsec-firewall-bouncer
+  when: not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, bouncers, firewall]
 
 - name: Install CrowdSec Kubernetes bouncer
@@ -46,12 +67,14 @@
   register: k8s_bouncer_install
   changed_when: "'installed' in k8s_bouncer_install.stdout | default('')"
   failed_when: false
+  when: not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, bouncers, kubernetes]
 
 - name: Register K8s bouncer to local CrowdSec
   ansible.builtin.command: cscli bouncers add k8s -h /etc/crowdsec/local_api_credentials.yaml
   register: k8s_bouncer_register
   changed_when: false
+  when: not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, bouncers, kubernetes]
 
 - name: Install recommended CrowdSec collections
@@ -60,7 +83,9 @@
   changed_when: "'installed' in collection_install.stdout | default('')"
   failed_when: false
   loop: "{{ crowdsec_collections }}"
-  when: crowdsec_collections is defined
+  when:
+    - crowdsec_collections is defined
+    - not crowdsec_ostree_booted.stat.exists
   notify:
     - restart crowdsec-firewall-bouncer
     - restart crowdsec
@@ -71,7 +96,9 @@
   register: console_enroll
   changed_when: "'Successfully enrolled' in console_enroll.stdout | default('')"
   failed_when: false
-  when: crowdsec_console_enrollment_token is defined
+  when:
+    - crowdsec_console_enrollment_token is defined
+    - not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, console]
 
 - name: Ensure CrowdSec whitelist parsers directory exists
@@ -79,11 +106,13 @@
     path: /etc/crowdsec/parsers/s01-whitelist
     state: directory
     mode: "0755"
+  when: not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, whitelist]
 
 - name: Build CrowdSec trusted IP list
   ansible.builtin.set_fact:
     crowdsec_trusted_ips: "{{ ((cluster_ips | default([])) + (groups['all'] | map('extract', hostvars, 'ansible_host') | select('defined') | list) + (groups['all'] | map('extract', hostvars, 'cluster_network_ip') | select('defined') | list)) | unique | list }}"
+  when: not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, whitelist]
 
 - name: Create CrowdSec whitelist configuration for cluster nodes
@@ -99,7 +128,9 @@
       {% endfor %}
     dest: /etc/crowdsec/parsers/s01-whitelist/trusted-ips.yaml
     mode: "0644"
-  when: crowdsec_trusted_ips | length > 0
+  when:
+    - not crowdsec_ostree_booted.stat.exists
+    - crowdsec_trusted_ips | length > 0
   notify: restart crowdsec
   tags: [crowdsec, whitelist]
 
@@ -107,7 +138,9 @@
   ansible.builtin.file:
     path: /etc/crowdsec/parsers/s01-whitelist/trusted-ips.yaml
     state: absent
-  when: crowdsec_trusted_ips | length == 0
+  when:
+    - not crowdsec_ostree_booted.stat.exists
+    - crowdsec_trusted_ips | length == 0
   notify: restart crowdsec
   tags: [crowdsec, whitelist]
 
@@ -117,6 +150,7 @@
     enabled: true
     state: started
     daemon_reload: true
+  when: not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, bouncers, firewall]
 
 - name: Ensure CrowdSec service is enabled and started
@@ -124,4 +158,5 @@
     name: crowdsec
     enabled: true
     state: started
+  when: not crowdsec_ostree_booted.stat.exists
   tags: [crowdsec, security]
