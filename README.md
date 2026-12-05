@@ -86,7 +86,8 @@ Host firewalling is enabled via Ansible (`firewall_enable: true`) using an `inet
 Automatic security patching is enabled through `dnf-automatic`:
 - **Security-Only Updates**: Only security patches are applied automatically
 - **Service Restarts**: Services are automatically restarted after updates
-- **No Auto-Reboot**: Kernel updates do not trigger automatic reboots (manual intervention required)
+- **No Unattended Reboot**: Kernel updates wait for a maintenance window. Bazzite is rebooted by hand after staging its image; the two London agents are rebooted one at a time by `london-maintenance.yml`, which waits until each node reports `Ready` before touching the next. Their per-host timer is disabled so the workers never reboot together.
+- **/boot Reclamation**: `homelab-boot-cleanup` prunes stale kernels from every installonly family (Alma `kernel` and ELRepo `kernel-ml`), keeping the running kernel, the bootloader default and the newest of each family.
 
 ## System Hardening
 
@@ -218,7 +219,7 @@ tailscale up
 uv run ansible-playbook -i hosts.ini site.yml -u root --private-key ~/.ssh/id_rsa_kubernetes
 ```
 
-5. Reboot (to ensure that the new mainline kernel is loaded)
+5. Reboot (to ensure that the new kernel is loaded)
 
 6. Connect to cluster:
 

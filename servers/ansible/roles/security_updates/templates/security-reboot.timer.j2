@@ -3,6 +3,9 @@ Description=Weekly window for reboots required by security updates
 
 [Timer]
 OnCalendar={{ security_reboot_oncalendar }}
+# RandomizedDelaySec only spreads independent nodes apart; it does not stop
+# two cluster peers from rebooting together. Groups that share capacity disable
+# this timer and reboot through an orchestrated, Ready-gated path.
 RandomizedDelaySec={{ security_reboot_random_delay }}
 # Deliberately not Persistent: a missed window waits for the next Saturday
 # instead of rebooting the node right after a deploy or a long outage.

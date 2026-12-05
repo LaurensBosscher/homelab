@@ -66,21 +66,9 @@
   when: grc_repo_check.rc != 0 and grc_rpm_url is defined
   tags: [tools]
 
-- name: Install ELRepo repository
-  ansible.builtin.dnf:
-    name: "{{ elrepo_rpm_url | default('https://www.elrepo.org/elrepo-release-10.el10.elrepo.noarch.rpm') }}"
-    state: present
-    disable_gpg_check: true
-  become: true
-  tags: [tools]
-
-- name: Install latest mainline kernel
-  ansible.builtin.dnf:
-    name: kernel-ml
-    state: present
-    enablerepo: elrepo-kernel
-  become: true
-  tags: [tools]
+# ELRepo/kernel-ml deliberately removed (LDN-6): it was installed but never
+# booted, and a second installonly kernel family only consumed /boot. The
+# running Alma kernel stays as-is; do not swap production kernels here.
 
 - name: Check if etcd is already installed
   ansible.builtin.stat:

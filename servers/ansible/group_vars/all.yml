@@ -73,9 +73,6 @@ journal_runtime_max_use: "512M"
 journal_max_retention: "1month"
 journal_max_file_sec: "1week"
 
-# ELRepo
-elrepo_rpm_url: "https://www.elrepo.org/elrepo-release-10.el10.elrepo.noarch.rpm"
-
 # Chrony: allow Tailscale peers to use this node as NTP when public UDP/123
 # is blocked (seen on Pandahost California VPSes). Skipped automatically on
 # client-only chrony builds that lack +NTP.

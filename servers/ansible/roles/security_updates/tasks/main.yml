@@ -33,6 +33,18 @@
   when: security_reboot_enabled | bool
   tags: [security, updates, reboot]
 
+# Deployed independently of the reboot timer: orchestrated groups (London) keep
+# the timer off but still need /boot reclamation before their reboot play runs.
+- name: Deploy the installonly /boot cleanup script
+  ansible.builtin.template:
+    src: boot-cleanup.sh.j2
+    dest: /usr/local/sbin/homelab-boot-cleanup
+    owner: root
+    group: root
+    mode: "0750"
+  when: ansible_facts.pkg_mgr | default('') == 'dnf'
+  tags: [security, updates, reboot]
+
 - name: Deploy the weekly security reboot script
   ansible.builtin.template:
     src: security-reboot.sh.j2
@@ -71,3 +83,36 @@
     daemon_reload: true
   when: security_reboot_enabled | bool
   tags: [security, updates, reboot]
+
+# Turning the timer off must also disable what an earlier run installed; a
+# skipped deploy leaves the old unit enabled and still rebooting the node.
+# The cleanup script stays: the orchestrated reboot play uses it for /boot.
+- name: Remove the per-host reboot timer when reboots are orchestrated elsewhere
+  when: not (security_reboot_enabled | bool)
+  tags: [security, updates, reboot]
+  block:
+    - name: Check for an installed security reboot timer
+      ansible.builtin.stat:
+        path: /etc/systemd/system/homelab-security-reboot.timer
+      register: security_reboot_timer_unit
+
+    - name: Stop and disable the per-host security reboot timer
+      ansible.builtin.systemd:
+        name: homelab-security-reboot.timer
+        enabled: false
+        state: stopped
+        daemon_reload: true
+      when: security_reboot_timer_unit.stat.exists
+
+    - name: Remove the per-host reboot units and script
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/homelab-security-reboot.timer
+        - /etc/systemd/system/homelab-security-reboot.service
+        - /usr/local/sbin/homelab-security-reboot
+
+    - name: Reload systemd after removing the reboot units
+      ansible.builtin.command: systemctl daemon-reload
+      changed_when: security_reboot_timer_unit.stat.exists

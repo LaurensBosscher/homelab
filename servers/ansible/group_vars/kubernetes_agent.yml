@@ -6,3 +6,10 @@ console_getty_headless: true
 # Cloned Alma images used /dev/vda4 in fstab; after virtio/scsi rename the root
 # remount fails RO and k3s-agent cannot write. Pin / to the live UUID.
 root_fstab_uuid_enable: true
+# K8S-19: do not let each agent reboot itself inside a random 20-minute window.
+# Simultaneous reboots take the only workers NotReady at once, and a delay is
+# not serialization. Reboots go through servers/ansible/london-maintenance.yml
+# instead: serial: 1 plus a Ready condition read from the control plane, so the
+# second node waits until the first has rejoined. The role removes the old
+# timer units when this is false.
+security_reboot_enabled: false
