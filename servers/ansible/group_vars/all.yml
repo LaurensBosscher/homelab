@@ -30,6 +30,12 @@ firewall_k3s_api_extra_allowed_ips:
 firewall_kubelet_allowed_pod_cidrs:
   - 10.42.0.0/16
 
+# In-cluster API clients (ArgoCD, Reloader, Homepage, ...) dial kubernetes.default,
+# which kube-proxy DNATs to the control plane's advertise-address. Pods on the
+# control-plane node arrive on cni0, not tailscale0, so they need their own rule.
+firewall_k3s_api_allowed_pod_cidrs:
+  - 10.42.0.0/16
+
 # Extra WAN peers for cluster members that are not Ansible-managed (e.g. bazzite/home).
 # Included in Flannel WireGuard + node allowlists.
 firewall_extra_peer_ips:
