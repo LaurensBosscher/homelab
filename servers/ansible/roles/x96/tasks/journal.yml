@@ -43,6 +43,7 @@
     fail_msg: >-
       armbian-ramlog is not enabled ({{ x96_ramlog_enabled.stdout | default('missing') }});
       the volatile journal would be the only copy of the logs.
+  when: not ansible_check_mode
   tags: [x96, x96_logging, gitops]
 
 # Drop-ins are read after the main file and the last assignment of a key wins,
