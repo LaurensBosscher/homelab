@@ -6,12 +6,10 @@
   service: ssh://192.168.1.174:22
 - hostname: gatus_openstick.bosscher.ch
   service: http://192.168.1.174:8081
-# Dozzle itself is not in this repo (OpenStick port 8888).
-# Its container needs:
-#   DOZZLE_AUTH_PROVIDER=forward-proxy
-#   DOZZLE_AUTH_HEADER_USER=Cf-Access-Authenticated-User-Email
-#   DOZZLE_AUTH_HEADER_EMAIL=Cf-Access-Authenticated-User-Email
-#   DOZZLE_AUTH_HEADER_NAME=Cf-Access-Authenticated-User-Email
+# Dozzle runs on OpenStick port 8888 with its own (simple) login, not
+# forward-proxy headers. Cloudflare Access still guards the edge; the origin
+# additionally accepts only the two connectors and the monitoring/recovery
+# sources, filtered before Podman DNAT.
 - hostname: dozzle_openstick.bosscher.ch
   service: http://192.168.1.174:8888
 - hostname: beszel_openstick.bosscher.ch

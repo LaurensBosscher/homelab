@@ -1,0 +1,23 @@
+# Managed by Ansible (roles/openstick). Podman/netavark DNATs a published port
+# before the input hook, so an INPUT rule on tcp/8888 would never match: input
+# only sees the container address and port 8080. This filter runs in the raw
+# hook, before netavark's dstnat chain, and matches the original port instead.
+# It is loaded at boot by stick-nftables.service and reapplied on change.
+#
+# Allowed: the stick's own connector, X96's connector/monitoring, Bazzite's LAN
+# and USB recovery paths. Everything else, including IPv6, is dropped;
+# Dozzle's own login remains required for the allowed sources.
+destroy table inet stick-dozzle
+table inet stick-dozzle {
+  set allowed4 {
+    type ipv4_addr
+    flags interval
+    elements = { {{ openstick_dozzle_allowed_sources | join(', ') }} }
+  }
+
+  chain prerouting {
+    type filter hook prerouting priority raw; policy accept;
+    ip saddr @allowed4 tcp dport 8888 accept comment "dozzle: trusted origins pre-DNAT"
+    tcp dport 8888 drop comment "dozzle: origin filter pre-DNAT (IPv4/IPv6)"
+  }
+}

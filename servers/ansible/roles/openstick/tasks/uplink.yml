@@ -2,13 +2,55 @@
 # Wi-Fi TX on this stick is stuck at 1 Mbit/s, so the LAN address (.174) lives
 # on usb0 and Bazzite routes it (roles/firewall, openstick-uplink). Wi-Fi keeps
 # a DHCP management address and takes .174 back if USB stops answering.
+- name: Ensure nftables drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [openstick, openstick_uplink, gitops]
+
 - name: Install USB NAT exemption for the LAN address
   ansible.builtin.copy:
     src: usb-backup.nft
     dest: /etc/nftables.d/usb-backup.nft
     mode: "0644"
     validate: nft -c -f %s
-  notify: load usb-backup nft
+  notify: restart stick nftables
+  tags: [openstick, openstick_uplink]
+
+# DNAT happens before the input hook; see the template for why this is a raw
+# pre-DNAT filter. The source list is in defaults/main.yml.
+- name: Install Dozzle pre-DNAT ingress filter
+  ansible.builtin.template:
+    src: dozzle-ingress.nft.j2
+    dest: /etc/nftables.d/dozzle-ingress.nft
+    owner: root
+    group: root
+    mode: "0644"
+    validate: nft -c -f %s
+  notify: restart stick nftables
+  tags: [openstick, openstick_uplink, openstick_dozzle, gitops]
+
+- name: Install the nftables loader unit
+  ansible.builtin.copy:
+    src: stick-nftables.service
+    dest: /etc/systemd/system/stick-nftables.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart stick nftables
+  tags: [openstick, openstick_uplink, gitops]
+
+- name: Enable the nftables loader
+  ansible.builtin.systemd:
+    name: stick-nftables.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode
+  tags: [openstick, openstick_uplink, gitops]
 
 - name: Install USB uplink reconciler
   ansible.builtin.copy:
