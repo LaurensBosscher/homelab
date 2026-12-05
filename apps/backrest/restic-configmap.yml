@@ -27,7 +27,10 @@ data:
         esac
         name="$(basename "$dir")"
         echo "[restic] backing up $name"
-        restic backup "$dir" --tag pvc --tag "$name" \
+        # --host pins the snapshot host to the node name. Without it restic
+        # records the pod name, which changes on every DaemonSet rollout and
+        # splits retention across ephemeral hosts.
+        restic backup "$dir" --host "$RESTIC_HOSTNAME" --tag pvc --tag "$name" \
           || echo "[restic] WARN: backup failed for $name"
       done
       # Jitter +/-30 min so nodes don't hammer B2 simultaneously

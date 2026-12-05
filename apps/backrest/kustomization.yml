@@ -9,4 +9,6 @@ resources:
   - restic-daemonset.yml
   - restic-configmap.yml
   - backrest-restic-secrets-sealed.yml
+  - backrest-auth-sealed.yml
+  - backrest-auth-init-configmap.yml
   - backrest-netpol.yml
