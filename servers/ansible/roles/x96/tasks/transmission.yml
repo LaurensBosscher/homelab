@@ -1,0 +1,36 @@
+---
+# Add each torrent in x96_transmission_torrents. Already present = no-op.
+- name: Seed listed torrents
+  when: not ansible_check_mode
+  vars:
+    x96_transmission_rpc: "http://127.0.0.1:{{ x96_transmission_rpc_port }}/transmission/rpc"
+    x96_transmission_headers:
+      X-Transmission-Session-Id: "{{ x96_transmission_session.x_transmission_session_id }}"
+  block:
+    - name: Get Transmission RPC session id
+      ansible.builtin.uri:
+        url: "{{ x96_transmission_rpc }}"
+        method: POST
+        status_code: 409
+      register: x96_transmission_session
+      retries: 12
+      delay: 5
+      until: x96_transmission_session.status == 409
+
+    - name: Add listed torrents
+      ansible.builtin.uri:
+        url: "{{ x96_transmission_rpc }}"
+        method: POST
+        headers: "{{ x96_transmission_headers }}"
+        body_format: json
+        body:
+          method: torrent-add
+          arguments:
+            filename: "{{ item.url }}"
+        timeout: 120
+      loop: "{{ x96_transmission_torrents }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: x96_transmission_added
+      failed_when: x96_transmission_added.json.result | default('') != 'success'
+      changed_when: "'torrent-added' in x96_transmission_added.json.arguments"

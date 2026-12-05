@@ -23,3 +23,5 @@
   service: http://192.168.1.116:3000
 - hostname: zeroclaw_x96.bosscher.ch
   service: http://192.168.1.116:42617
+- hostname: transmission_x96.bosscher.ch
+  service: http://192.168.1.116:9091

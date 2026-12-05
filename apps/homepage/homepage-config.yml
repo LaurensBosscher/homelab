@@ -444,6 +444,15 @@ data:
                 description: AI agent
                 icon: https://avatars.githubusercontent.com/u/261820148?s=48&v=4
                 siteMonitor: https://zeroclaw_x96.bosscher.ch
+            # No RPC auth: the daemon only answers LAN addresses (roles/x96).
+            - Transmission:
+                href: https://transmission_x96.bosscher.ch
+                description: Seeds Linux distribution ISOs
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/transmission.png
+                siteMonitor: https://transmission_x96.bosscher.ch
+                widgets:
+                  - type: transmission
+                    url: http://192.168.1.116:9091
         # Public game servers on the X96. GameDig queries them from the homepage
         # pod over the LAN; Freeciv has no GameDig protocol, so no widget.
         - Community servers:

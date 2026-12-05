@@ -408,6 +408,13 @@
     state: started
   tags: [x96_quadlets, gitops]
 
+- name: Create Transmission data dir
+  ansible.builtin.file:
+    path: /var/lib/transmission
+    state: directory
+    mode: "0755"
+  tags: [x96_transmission, x96_quadlets, gitops]
+
 # Before the quadlets: cloudflared.container needs its token file to start.
 - name: Configure Cloudflare tunnel connector
   ansible.builtin.import_tasks: cloudflared.yml
@@ -422,6 +429,11 @@
     quadlets_src: "{{ playbook_dir }}/roles/x96/templates/quadlets"
     quadlets_config_src: "{{ playbook_dir }}/roles/x96/templates/quadlet-config"
   tags: [x96_quadlets, gitops]
+
+# After the quadlets: needs the Transmission daemon running.
+- name: Seed listed torrents
+  ansible.builtin.import_tasks: transmission.yml
+  tags: [x96_transmission, gitops]
 
 # --- gitops ------------------------------------------------------------------
 - name: Configure GitOps runner

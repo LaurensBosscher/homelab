@@ -43,7 +43,7 @@ x96_public_game_ports:
 # Name shown in the public server lists.
 x96_game_server_name: x96
 # Built locally from files/images/<name>/Containerfile (Debian packages), rebuilt weekly.
-x96_local_images: [openttd, openarena, freeciv, mumble]
+x96_local_images: [openttd, openarena, freeciv, mumble, transmission]
 # GitOps: homelab-gitops.timer on this box applies `--tags gitops` from this
 # repo's main to the X96 and the OpenStick every hour (tasks/gitops.yml).
 x96_gitops_repo: https://github.com/LaurensBosscher/homelab.git
@@ -91,3 +91,22 @@ x96_backup_keep_yearly: 1
 # (heartbeat to the OpenStick's Gatus endpoint maintenance_x96-backup; without it
 # no heartbeat).
 x96_backup_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
+# Transmission seeds Linux ISOs (tasks/transmission.yml). eth0 is 100 Mb/s
+# full duplex and also carries LAN DNS/DHCP, the game servers and Snowflake,
+# so each direction is capped at about 40-50 Mb/s. Units are kB/s (1000 bytes).
+x96_transmission_speed_limit_up: 5000
+x96_transmission_speed_limit_down: 6000
+# The router forwards this port (TCP and UDP) to the X96. NAT-PMP/UPnP is off:
+# userns containers may not reach the router.
+x96_transmission_peer_port: 51413
+x96_transmission_rpc_port: 9091
+# The web UI answers LAN clients only. Hostnames other than IPs must be listed:
+# the Cloudflare tunnel sends its own.
+x96_transmission_rpc_whitelist: "127.0.0.1,192.168.1.*"
+x96_transmission_rpc_host_whitelist: "192.168.1.116,transmission_x96.bosscher.ch"
+# ~3.6 GiB total. Transmission fetches each URL; already-present torrents are a no-op.
+x96_transmission_torrents:
+  - name: linuxmint-cinnamon
+    url: https://www.linuxmint.com/torrents/linuxmint-22.3-cinnamon-64bit.iso.torrent
+  - name: debian-netinst
+    url: https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/debian-13.8.0-amd64-netinst.iso.torrent
