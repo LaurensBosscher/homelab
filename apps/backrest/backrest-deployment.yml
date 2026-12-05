@@ -32,6 +32,46 @@ spec:
                     operator: In
                     values:
                       - bazzite
+      initContainers:
+        # Backrest enforces whatever the config file says at startup. Re-assert
+        # the managed user first so a default (auth disabled) or UI-disabled
+        # config can never come up exposed. Missing user/hash fails the pod.
+        - name: ensure-auth
+          image: python:3.12-alpine
+          command: ["python3", "/scripts/ensure-auth.py"]
+          env:
+            - name: BACKREST_CONFIG
+              value: /config/backrest-config.json
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: BACKREST_AUTH_USER
+              valueFrom:
+                secretKeyRef:
+                  name: backrest-auth
+                  key: BACKREST_AUTH_USER
+            - name: BACKREST_AUTH_PASSWORD_BCRYPT
+              valueFrom:
+                secretKeyRef:
+                  name: backrest-auth
+                  key: BACKREST_AUTH_PASSWORD_BCRYPT
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: auth-init
+              mountPath: /scripts
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
       containers:
         - name: backrest
           image: garethgeorge/backrest:v1.14.1
@@ -95,6 +135,9 @@ spec:
         - name: config
           persistentVolumeClaim:
             claimName: backrest-config
+        - name: auth-init
+          configMap:
+            name: backrest-auth-init
         - name: cache
           emptyDir:
             sizeLimit: 2Gi

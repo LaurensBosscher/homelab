@@ -363,6 +363,11 @@ data:
                   - type: customapi
                     url: http://backrest.backrest.svc.cluster.local:9898/v1.Backrest/GetSummaryDashboard
                     method: POST
+                    # Backrest enforces basic auth on every API route (the UI
+                    # shell stays public so the login page can load). The two
+                    # vars must exist in the out-of-band homepage-vars Secret.
+                    username: "{{HOMEPAGE_VAR_BACKREST_USER}}"
+                    password: "{{HOMEPAGE_VAR_BACKREST_PASSWORD}}"
                     headers:
                       content-type: application/json
                     requestBody: "{}"

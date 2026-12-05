@@ -1,5 +1,7 @@
 # The restic DaemonSet creates snapshots. Backrest only sees them after an
 # index. v1.14.1 indexes once when a repo is added, then only on demand.
+# Backrest's auth middleware requires basic auth on DoRepoTask; credentials
+# come from the sealed backrest-auth Secret.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -34,11 +36,28 @@ spec:
             - name: index
               image: restic/restic:0.20.0
               command:
-                - wget
-                - -qO-
-                - "--header=Content-Type: application/json"
-                - '--post-data={"repoId":"k3s-pvcs","task":"TASK_INDEX_SNAPSHOTS"}'
-                - http://backrest.backrest.svc.cluster.local:9898/v1.Backrest/DoRepoTask
+                - /bin/sh
+                - -c
+              args:
+                - |
+                  set -eu
+                  auth="$(printf '%s:%s' "$BACKREST_USER" "$BACKREST_PASSWORD" | base64 | tr -d '\n')"
+                  wget -qO- \
+                    --header='Content-Type: application/json' \
+                    --header="Authorization: Basic ${auth}" \
+                    --post-data='{"repoId":"k3s-pvcs","task":"TASK_INDEX_SNAPSHOTS"}' \
+                    http://backrest.backrest.svc.cluster.local:9898/v1.Backrest/DoRepoTask
+              env:
+                - name: BACKREST_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: backrest-auth
+                      key: BACKREST_AUTH_USER
+                - name: BACKREST_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: backrest-auth
+                      key: BACKREST_AUTH_PASSWORD
               resources:
                 requests:
                   cpu: 10m

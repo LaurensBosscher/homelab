@@ -1,0 +1,59 @@
+# Backrest stores users in /config/backrest-config.json ("auth": {users: [...]})
+# and enforces them on every API route. A fresh config defaults to
+# auth.disabled=true, and disabling auth in the UI persists, so a pod start must
+# re-assert the managed user before Backrest reads the config.
+#
+# The init container rewrites only the "auth" key, atomically, and exits
+# non-zero on any problem. Backrest then starts with auth required, or not at
+# all: an unauthenticated UI is never left reachable.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backrest-auth-init
+  labels:
+    app: backrest
+data:
+  ensure-auth.py: |
+    import base64
+    import json
+    import os
+    import tempfile
+
+    # v1.14.1 internal/config/migrations.CurrentVersion = 6. Only used when
+    # the PVC has no config yet; Backrest migrates from there on upgrades.
+    CONFIG_VERSION = 6
+
+    path = os.environ["BACKREST_CONFIG"]
+    user = os.environ["BACKREST_AUTH_USER"]
+    password_bcrypt = os.environ["BACKREST_AUTH_PASSWORD_BCRYPT"]
+
+    # Fail before touching the config if the sealed value is not a bcrypt hash
+    # (Backrest expects base64(bcrypt), not the plain hash).
+    raw = base64.b64decode(password_bcrypt, validate=True)
+    if not raw.startswith(b"$2"):
+        raise SystemExit("auth: BACKREST_AUTH_PASSWORD_BCRYPT is not a bcrypt hash")
+
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    else:
+        cfg = {"version": CONFIG_VERSION, "instance": "", "repos": [], "plans": []}
+
+    cfg["auth"] = {
+        "disabled": False,
+        "users": [{"name": user, "passwordBcrypt": password_bcrypt}],
+    }
+
+    directory = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".backrest-config.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, separators=(",", ":"))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+    print(f"backrest auth: user {user!r} enforced in {path}")
