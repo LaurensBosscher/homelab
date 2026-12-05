@@ -1,0 +1,21 @@
+# Transmission seeding the Linux ISOs in x96_transmission_torrents (tasks/transmission.yml).
+# Image built locally by x96-rebuild-images (files/images/transmission).
+# Host network: peers reach the forwarded peer port directly. UserNS=auto puts the
+# daemon at UID >= 2^31-1, which nftables keeps off private ranges.
+[Container]
+Image=localhost/x96/transmission:13
+Network=host
+Volume=/var/lib/transmission:/data:U
+# Copied over /data/config/settings.json at every start: the repo owns the
+# settings, and changes made in the web UI last until the next restart.
+Volume=/etc/quadlets/transmission/settings.json:/etc/transmission/settings.json:ro
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+[Service]
+MemoryMax=384M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target
