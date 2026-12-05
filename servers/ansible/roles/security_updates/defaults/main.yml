@@ -11,10 +11,19 @@ dnf_automatic_restart_services: true
 # reboots a node, and only when `needs-restarting -r` demands it.
 # Saturday 23:00 UTC = Saturday night in Europe (00:00 CET / 01:00 CEST).
 security_reboot_oncalendar: "Sat *-*-* 23:00:00 UTC"
-# Spread peers so they do not all reboot in the same second.
+# Spreading peers apart is a courtesy for independent nodes only; it is not
+# serialization. A group whose members share cluster capacity must disable this
+# timer (security_reboot_enabled: false) and reboot through an orchestrated,
+# Ready-gated path such as servers/ansible/london-maintenance.yml.
 security_reboot_random_delay: "20m"
 # dnf-based nodes only. Bazzite is rpm-ostree: its image updates stage on their
-# own schedule and an automatic reboot of the home node is not wanted.
+# own schedule and an automatic reboot of the home node is not wanted. London
+# agents disable this explicitly because their reboots are serialized through
+# the control plane instead (see group_vars/kubernetes_agent.yml).
 security_reboot_enabled: "{{ ansible_facts.pkg_mgr | default('') == 'dnf' }}"
-# Prune installonly kernels when /boot is at least this full before rebooting.
-boot_cleanup_threshold_percent: 80
+# Prune installonly kernels when /boot is at least this full before rebooting
+# or on the next weekly run. 70 leaves room for the next Alma and kernel-ml
+# pair: London sat at 78% with only the stock kernel families installed.
+# Templates/boot-cleanup.sh.j2 handles multiple families (kernel + kernel-ml)
+# and protects the running and default boot entries.
+boot_cleanup_threshold_percent: 70

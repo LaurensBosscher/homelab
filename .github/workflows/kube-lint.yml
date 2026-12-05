@@ -119,6 +119,7 @@ jobs:
         working-directory: servers/ansible
         run: |
           ansible-playbook --syntax-check -i hosts.ini site.yml
+          ansible-playbook --syntax-check -i hosts.ini london-maintenance.yml
           ansible-playbook --syntax-check -i hosts-openstick.ini openstick.yml
 
   notify-failure:
