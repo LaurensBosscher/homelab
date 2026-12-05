@@ -20,6 +20,10 @@ s1screen_active_weekend_end: "00:00"
 # k3s-common points /var/lib/rancher/k3s/storage at this path so restic can
 # mount one hostPath on every node.
 k3s_local_path_storage: /var/mnt/data/local-path
+# k3s.service must wait for this mount before starting. The fstab entry keeps
+# nofail, so a missing disk leaves the host bootable for SSH recovery while
+# k3s stays down instead of writing PVCs to the root filesystem.
+k3s_storage_mount: /var/mnt/data
 k3s_local_path_fcontext: /mnt/data/local-path(/.*)?
 # The data disk (/dev/sda) is mounted without a filesystem label, so anything
 # outside local-path stayed unlabeled_t/mnt_t and container_t was denied.

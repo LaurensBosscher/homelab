@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/k3s-common).
+#
+# The local-path root lives on a separate disk. RequiresMountsFor adds a
+# Requires/After dependency on that path's mount unit, so k3s does not start
+# against the empty mountpoint and write PVCs to the root filesystem. The
+# data disk keeps nofail in fstab: when it is missing the host still boots
+# and stays reachable over SSH, while only k3s stays down for recovery.
+#
+# This is deliberately not the retired V1 override.conf.
+[Unit]
+RequiresMountsFor={{ k3s_storage_mount }}
