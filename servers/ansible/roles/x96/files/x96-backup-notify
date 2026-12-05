@@ -1,0 +1,47 @@
+#!/bin/bash
+# ExecStopPost of x96-backup.service. Telegram on failure and on the first
+# backup of a new repository; a heartbeat to the OpenStick's Gatus after every
+# run, so a backup that stops running without failing is noticed too. systemd
+# sets SERVICE_RESULT, EXIT_STATUS and INVOCATION_ID. The Gatus URL and the
+# Telegram settings come from the GitOps runner's environment
+# (/etc/homelab-gitops/env), X96_BACKUP_GATUS_TOKEN from backup.env. Without
+# them this only logs.
+set -uo pipefail
+
+endpoint=maintenance_x96-backup
+detail=$(journalctl -o cat --no-pager "_SYSTEMD_INVOCATION_ID=${INVOCATION_ID:-}" | tail -n 25)
+
+heartbeat() {
+  if [ -z "${X96_BACKUP_GATUS_TOKEN:-}" ] || [ -z "${GATUS_URL:-}" ]; then
+    echo "no Gatus heartbeat configured"
+    return 0
+  fi
+  curl -fsS -m 10 -o /dev/null -X POST -H "Authorization: Bearer $X96_BACKUP_GATUS_TOKEN" \
+    "$GATUS_URL/api/v1/endpoints/$endpoint/external?success=$1" || echo "Gatus heartbeat failed"
+}
+
+telegram() {
+  if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then
+    echo "no Telegram token"
+    return 0
+  fi
+  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TELEGRAM_BOT_TOKEN" |
+    curl -fsS -m 20 -o /dev/null -K - \
+      --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+      --data-urlencode "text=$(printf '%s' "$1" | head -c 3800)" \
+      --data-urlencode "disable_web_page_preview=true" || echo "Telegram notification failed"
+}
+
+if [ "${SERVICE_RESULT:-}" = success ]; then
+  heartbeat true
+  # x96-backup leaves this behind when it initialised the repository.
+  if [ -f /var/lib/x96-backup/initialised ]; then
+    rm -f /var/lib/x96-backup/initialised
+    telegram "✅ X96 backup: repository initialised and the first snapshot is in $RESTIC_REPOSITORY"
+  fi
+else
+  heartbeat false
+  telegram "$(printf '❌ X96 backup failed (%s, exit %s) at %s\n\n%s\n\njournalctl -u x96-backup' \
+    "${SERVICE_RESULT:-?}" "${EXIT_STATUS:-?}" "$(date '+%d %m %Y %H:%M')" "$detail")"
+fi
+exit 0
