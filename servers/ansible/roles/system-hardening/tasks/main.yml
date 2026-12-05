@@ -1,16 +1,82 @@
 ---
-- name: Configure journald log rotation and limits
+# journald reads drop-ins after the main file, and the last value of a key
+# wins. Editing /etc/systemd/journald.conf alone cannot override an image
+# drop-in (Bazzite ships a 50 MB one), so the managed limits live in a late
+# [Journal] drop-in. The old main-file block is removed on the way.
+- name: Ensure journald drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [system-hardening, logging]
+
+- name: Remove the legacy journald block from the main configuration
   ansible.builtin.blockinfile:
     path: /etc/systemd/journald.conf
-    block: |
-      SystemMaxUse={{ journal_max_use | default('2G') }}
-      RuntimeMaxUse={{ journal_runtime_max_use | default('512M') }}
-      MaxRetentionSec={{ journal_max_retention | default('1month') }}
-      MaxFileSec={{ journal_max_file_sec | default('1week') }}
     marker: "# {mark} ANSIBLE MANAGED BLOCK - journald limits"
+    state: absent
     backup: yes
-    create: yes
+  tags: [system-hardening, logging]
+
+- name: Install the late journald limits drop-in
+  ansible.builtin.template:
+    src: journald.conf.j2
+    dest: /etc/systemd/journald.conf.d/99-homelab-journal.conf
+    owner: root
+    group: root
+    mode: "0644"
   notify: restart journald
+  tags: [system-hardening, logging]
+
+- name: Apply the journald drop-in before verifying it
+  ansible.builtin.meta: flush_handlers
+  tags: [system-hardening, logging]
+
+# `systemd-analyze cat-config` prints the main file followed by every drop-in
+# in the order journald reads them, so the last assignment of a key is the
+# effective one. (journalctl --dump-config is not available on older systemd.)
+- name: Compute effective journald limits
+  ansible.builtin.shell: |
+    set -o pipefail
+    systemd-analyze cat-config systemd/journald.conf |
+      awk -F= '
+        /^[[:space:]]*(SystemMaxUse|RuntimeMaxUse|MaxRetentionSec|MaxFileSec)[[:space:]]*=/ {
+          key = $1
+          gsub(/[[:space:]]/, "", key)
+          value = $2
+          sub(/^[[:space:]]+/, "", value)
+          sub(/[[:space:]]+$/, "", value)
+          effective[key] = value
+        }
+        END { for (key in effective) print key "=" effective[key] }
+      ' | sort
+  register: system_hardening_journald_effective
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+  tags: [system-hardening, logging]
+
+- name: Assert journald enforces the late drop-in
+  ansible.builtin.assert:
+    that:
+      - >-
+        ("SystemMaxUse=" ~ (journal_max_use | default('2G')))
+        in system_hardening_journald_effective.stdout_lines
+      - >-
+        ("RuntimeMaxUse=" ~ (journal_runtime_max_use | default('512M')))
+        in system_hardening_journald_effective.stdout_lines
+      - >-
+        ("MaxRetentionSec=" ~ (journal_max_retention | default('1month')))
+        in system_hardening_journald_effective.stdout_lines
+      - >-
+        ("MaxFileSec=" ~ (journal_max_file_sec | default('1week')))
+        in system_hardening_journald_effective.stdout_lines
+    fail_msg: >-
+      journald is not using the managed late drop-in. Effective settings:
+      {{ system_hardening_journald_effective.stdout_lines | default([]) | join(', ') }}
+  when: not ansible_check_mode
   tags: [system-hardening, logging]
 
 # Fedora Atomic has no writable package database: dnf refuses to run there.

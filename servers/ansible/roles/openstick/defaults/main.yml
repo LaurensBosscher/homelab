@@ -4,6 +4,14 @@
 openstick_zram_enable: true
 openstick_earlyoom_enable: true
 
+# Bounded persistent journal on the USB stick. The flash endurance is unknown,
+# so these caps are the write budget: 64 MiB total, 8 MiB per file, one week.
+openstick_journal_system_max_use: 64M
+openstick_journal_system_max_file_size: 8M
+openstick_journal_system_max_files: 8
+openstick_journal_max_retention: 1week
+openstick_journal_sync_interval: 5m
+
 openstick_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
 
 # Native Dozzle authentication. The real users.yml is generated outside the

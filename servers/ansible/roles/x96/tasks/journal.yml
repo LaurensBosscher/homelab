@@ -1,0 +1,91 @@
+---
+# The journal is volatile by design on this box. armbian-ramlog plus rsyslog is
+# the durable path, so this drop-in bounds journald's RAM use and rotation
+# without writing a second copy of every message to the eMMC.
+- name: Ensure journald drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [x96, x96_logging, gitops]
+
+- name: Install the bounded volatile journald drop-in
+  ansible.builtin.template:
+    src: journald.conf.j2
+    dest: /etc/systemd/journald.conf.d/99-homelab-journal.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart journald
+  tags: [x96, x96_logging, gitops]
+
+- name: Apply the journald drop-in before verifying it
+  ansible.builtin.meta: flush_handlers
+  tags: [x96, x96_logging, gitops]
+
+# The durable half of the pair: without ramlog the volatile journal is the only
+# copy of the logs. Read-only check, also meaningful in check mode.
+- name: Read whether armbian-ramlog is enabled
+  ansible.builtin.command:
+    argv: [systemctl, is-enabled, armbian-ramlog.service]
+  register: x96_ramlog_enabled
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: [x96, x96_logging, gitops]
+
+- name: Assert Armbian ramlog remains the durable log path
+  ansible.builtin.assert:
+    that:
+      - x96_ramlog_enabled.stdout | trim == 'enabled'
+    fail_msg: >-
+      armbian-ramlog is not enabled ({{ x96_ramlog_enabled.stdout | default('missing') }});
+      the volatile journal would be the only copy of the logs.
+  tags: [x96, x96_logging, gitops]
+
+# Drop-ins are read after the main file and the last assignment of a key wins,
+# so the tail of cat-config is the effective configuration.
+- name: Compute effective journald settings
+  ansible.builtin.shell: |
+    set -o pipefail
+    systemd-analyze cat-config systemd/journald.conf |
+      awk -F= '
+        /^[[:space:]]*(Storage|RuntimeMaxUse|RuntimeMaxFileSize|RuntimeMaxFiles|SyncIntervalSec)[[:space:]]*=/ {
+          key = $1
+          gsub(/[[:space:]]/, "", key)
+          value = $2
+          sub(/^[[:space:]]+/, "", value)
+          sub(/[[:space:]]+$/, "", value)
+          effective[key] = value
+        }
+        END { for (key in effective) print key "=" effective[key] }
+      ' | sort
+  register: x96_journald_effective
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+  tags: [x96, x96_logging, gitops]
+
+- name: Assert journald is volatile and bounded
+  ansible.builtin.assert:
+    that:
+      - "'Storage=volatile' in x96_journald_effective.stdout_lines"
+      - >-
+        ("RuntimeMaxUse=" ~ x96_journal_runtime_max_use)
+        in x96_journald_effective.stdout_lines
+      - >-
+        ("RuntimeMaxFileSize=" ~ x96_journal_runtime_max_file_size)
+        in x96_journald_effective.stdout_lines
+      - >-
+        ("RuntimeMaxFiles=" ~ x96_journal_runtime_max_files)
+        in x96_journald_effective.stdout_lines
+      - >-
+        ("SyncIntervalSec=" ~ x96_journal_sync_interval)
+        in x96_journald_effective.stdout_lines
+    fail_msg: >-
+      journald is not using the managed volatile drop-in. Effective settings:
+      {{ x96_journald_effective.stdout_lines | default([]) | join(', ') }}
+  when: not ansible_check_mode
+  tags: [x96, x96_logging, gitops]

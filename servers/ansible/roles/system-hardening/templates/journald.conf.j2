@@ -1,0 +1,11 @@
+# Managed by Ansible (system-hardening role).
+#
+# A late drop-in, not the [Journal] section of /etc/systemd/journald.conf:
+# journald merges /etc/systemd/journald.conf.d/*.conf in lexical order and the
+# last value of a key wins. The Bazzite image ships its own 50 MB drop-in, so
+# this file sorts after it (99-) and its limits take effect.
+[Journal]
+SystemMaxUse={{ journal_max_use | default('2G') }}
+RuntimeMaxUse={{ journal_runtime_max_use | default('512M') }}
+MaxRetentionSec={{ journal_max_retention | default('1month') }}
+MaxFileSec={{ journal_max_file_sec | default('1week') }}

@@ -7,6 +7,10 @@
   ansible.builtin.import_tasks: memory.yml
   tags: [openstick, openstick_memory]
 
+- name: Bound the OpenStick journal
+  ansible.builtin.import_tasks: journal.yml
+  tags: [openstick, openstick_logging, gitops]
+
 # Kept before the uplink reconfiguration: validates and reloads the running
 # daemon, then flushes handlers while the current SSH path is still usable.
 - name: Harden OpenStick SSH

@@ -109,6 +109,10 @@
   loop: [armbian-zram-config, armbian-ramlog]
   tags: [x96_tuning]
 
+- name: Bound the volatile journal and keep ramlog durable
+  ansible.builtin.import_tasks: journal.yml
+  tags: [x96, x96_logging, gitops]
+
 - name: Install sysctl tuning
   ansible.builtin.copy:
     src: 90-x96.conf
