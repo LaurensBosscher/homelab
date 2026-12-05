@@ -16,8 +16,9 @@
   service: http://audiobookshelf.audiobookshelf.svc.cluster.local:80
 - hostname: bookshelf.bosscher.ch
   service: http://bookshelf.bookshelf.svc.cluster.local:8787
+# Listenarr's HTTP port is 4545 (container, Service, probes, homepage).
 - hostname: listenarr.bosscher.ch
-  service: http://listenarr.listenarr.svc.cluster.local:5000
+  service: http://listenarr.listenarr.svc.cluster.local:4545
 - hostname: shelfarr.bosscher.ch
   service: http://shelfarr.shelfarr.svc.cluster.local:8084
 - hostname: questarr.bosscher.ch
