@@ -32,6 +32,10 @@ spec:
         automated:
           prune: true
           selfHeal: true
+        managedNamespaceMetadata:
+          labels:
+            pod-security.kubernetes.io/audit: baseline
+            pod-security.kubernetes.io/warn: baseline
         syncOptions:
           - CreateNamespace=true
           - ServerSideApply=true

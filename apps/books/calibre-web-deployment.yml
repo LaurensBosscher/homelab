@@ -17,6 +17,7 @@ spec:
       labels:
         app: calibre-web
     spec:
+      automountServiceAccountToken: false
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

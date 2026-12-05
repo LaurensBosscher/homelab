@@ -17,6 +17,7 @@ spec:
       labels:
         app: bookshelf
     spec:
+      automountServiceAccountToken: false
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

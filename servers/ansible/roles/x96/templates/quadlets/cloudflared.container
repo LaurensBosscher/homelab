@@ -7,7 +7,8 @@ Image=docker.io/cloudflare/cloudflared:2026.12.0
 Network=host
 # TUNNEL_TOKEN, written by the x96_cloudflared tasks (not GitOps: needs sops).
 EnvironmentFile=/etc/cloudflared/tunnel.env
-Exec=tunnel run
+# Metrics are loopback-only; LAN scrapes were an unnecessary trust surface.
+Exec=tunnel --metrics 127.0.0.1:20241 run
 DropCapability=all
 NoNewPrivileges=true
 ReadOnly=true

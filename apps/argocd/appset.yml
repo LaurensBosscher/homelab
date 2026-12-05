@@ -44,6 +44,11 @@ spec:
         automated:
           prune: false
           selfHeal: true
+        # Warn/audit only: enforce would reject hostPath / privileged workloads.
+        managedNamespaceMetadata:
+          labels:
+            pod-security.kubernetes.io/audit: baseline
+            pod-security.kubernetes.io/warn: baseline
         syncOptions:
           - CreateNamespace=true
           - Prune=false

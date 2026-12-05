@@ -20,6 +20,7 @@ spec:
       labels:
         pod: cloudflared
     spec:
+      automountServiceAccountToken: false
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
