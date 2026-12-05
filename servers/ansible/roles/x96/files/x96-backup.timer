@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly restic backup of the X96
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

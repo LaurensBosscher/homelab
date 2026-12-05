@@ -13,6 +13,7 @@
       - nftables
       - busybox
       - chrony
+      - restic
       - labwc
       - waybar
       - foot
@@ -426,6 +427,17 @@
 - name: Configure GitOps runner
   ansible.builtin.import_tasks: gitops.yml
   tags: [x96_gitops]
+
+# --- backups -----------------------------------------------------------------
+# Nightly restic -> Backblaze B2. The credentials need sops, so they are applied
+# from the laptop; the GitOps runner keeps the script, units and timer current.
+- name: Install backup credentials
+  ansible.builtin.import_tasks: backup-secrets.yml
+  tags: [x96_backup_secrets]
+
+- name: Configure backup
+  ansible.builtin.import_tasks: backup.yml
+  tags: [x96_backup, gitops]
 
 # --- ssh ---------------------------------------------------------------------
 - name: SSH keys only

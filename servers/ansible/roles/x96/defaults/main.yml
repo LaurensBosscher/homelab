@@ -54,3 +54,38 @@ x96_gitops_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
 # Heartbeat to the OpenStick's Gatus external endpoint (config on the stick).
 x96_gitops_gatus_url: http://192.168.1.174:8081
 x96_gitops_gatus_endpoint: maintenance_homelab-gitops
+
+# Backups: nightly restic -> Backblaze B2 (tasks/backup.yml). Only state this
+# repo cannot recreate is listed; the role re-applies everything else. The
+# credentials come from secrets.enc.env (tasks/backup-secrets.yml) and live in
+# /etc/x96/backup.env; until that file exists the backup service does not start.
+x96_backup_paths:
+  - /etc/ssh
+  - /root/.ssh
+  - /var/lib/adguardhome
+  - /var/lib/zeroclaw
+  - /var/lib/freeciv
+  - /var/lib/mumble
+  - /var/lib/openarena
+  - /var/lib/openttd
+# AdGuard's query log and statistics change all day and nothing needs them
+# after a restore. The rest is regenerable tooling cache inside /var/lib/zeroclaw.
+x96_backup_excludes:
+  - /var/lib/adguardhome/work/data/querylog*
+  - /var/lib/adguardhome/work/data/stats*
+  - "**/node_modules"
+  - "**/.cache"
+  - "**/__pycache__"
+# S3-compatible B2 endpoint, like the cluster's restic (apps/backrest). Its own
+# bucket with a bucket-restricted application key keeps this box, which runs
+# public game servers, away from the k3s backups.
+x96_backup_repository: s3:https://s3.eu-central-003.backblazeb2.com/restic-x96-backups
+x96_backup_keep_daily: 7
+x96_backup_keep_weekly: 4
+x96_backup_keep_monthly: 6
+x96_backup_keep_yearly: 1
+# Secrets (in secrets.enc.env, copied to backup.env): X96_B2_ACCOUNT_ID,
+# X96_B2_ACCOUNT_KEY, X96_RESTIC_PASSWORD and the optional X96_BACKUP_GATUS_TOKEN
+# (heartbeat to the OpenStick's Gatus endpoint maintenance_x96-backup; without it
+# no heartbeat).
+x96_backup_secrets_file: "{{ playbook_dir }}/secrets.enc.env"

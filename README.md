@@ -29,7 +29,7 @@ k3s-london-1..3  K3s agents; local-path allowed at /var/lib/rancher/k3s/storage
 Ingress:  Cloudflare Tunnel
 CD:       ArgoCD ApplicationSets → branch `main`
 Secrets:  Sealed Secrets
-Backup:   restic → Backblaze B2 (SQLite db/ + token + PVC data)
+Backup:   restic → Backblaze B2 (SQLite db/ + token + PVC data; X96 state via Ansible)
 ```
 
 Production-like settings on V2:

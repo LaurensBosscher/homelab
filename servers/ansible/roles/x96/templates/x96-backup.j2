@@ -1,0 +1,46 @@
+#!/bin/sh
+# Nightly restic backup of the X96's state to Backblaze B2. Run by
+# x96-backup.service; the repository and credentials come from
+# /etc/x96/backup.env (tasks/backup-secrets.yml). Paths, excludes and retention
+# are x96_backup_* in defaults/main.yml. x96-backup-notify reports the result.
+#
+# Files are copied while their services run. Config files are written
+# atomically, but a restored SQLite database can lose its last writes.
+set -eu
+
+echo "[backup] $(date -Is) $(restic version)"
+
+# A path that vanished (disk not mounted, service moved) must fail the run, not
+# produce a smaller backup.
+{% for path in x96_backup_paths %}
+[ -e {{ path }} ] || { echo "[backup] {{ path }} does not exist"; exit 1; }
+{% endfor %}
+
+if ! restic snapshots --latest 1 >/dev/null 2>&1; then
+  echo "[backup] initialising a new repository"
+  restic init
+  mkdir -p /var/lib/x96-backup
+  touch /var/lib/x96-backup/initialised
+fi
+
+restic backup \
+  {{ x96_backup_paths | join(' ') }} \
+  --tag x96 \
+{% for exclude in x96_backup_excludes %}
+  --exclude '{{ exclude }}' \
+{% endfor %}
+  --exclude-caches
+
+restic forget --prune --tag x96 \
+  --keep-daily {{ x96_backup_keep_daily }} \
+  --keep-weekly {{ x96_backup_keep_weekly }} \
+  --keep-monthly {{ x96_backup_keep_monthly }} \
+  --keep-yearly {{ x96_backup_keep_yearly }}
+
+# Sundays read every stored byte; the other nights only check the repository
+# structure, which is cheaper on the B2 API.
+if [ "$(date +%u)" = 7 ]; then
+  restic check --read-data
+else
+  restic check
+fi
