@@ -3,14 +3,15 @@ Image=docker.io/amir20/dozzle:v11.6.1
 PublishPort=8888:8080
 Volume=/run/podman/podman.sock:/var/run/docker.sock:ro
 Volume=/bin/busybox:/bin/busybox:ro
+# Native login. The users file is host-only and lives in /data; the role fails
+# closed if it is missing, empty or not a supported bcrypt database.
+Volume=/opt/stack/dozzle:/data
 Environment=DOZZLE_LEVEL=info
 Environment=DOZZLE_NO_ANALYTICS=1
-Environment=DOZZLE_AUTH_PROVIDER=forward-proxy
-Environment=DOZZLE_AUTH_HEADER_USER=Cf-Access-Authenticated-User-Email
-Environment=DOZZLE_AUTH_HEADER_EMAIL=Cf-Access-Authenticated-User-Email
-Environment=DOZZLE_AUTH_HEADER_NAME=Cf-Access-Authenticated-User-Email
-Environment=DOZZLE_ENABLE_ACTIONS=true
-Environment=DOZZLE_ENABLE_SHELL=true
+Environment=DOZZLE_AUTH_PROVIDER=simple
+# The rootful Podman socket is root-equivalent; do not add UI actions or shells.
+Environment=DOZZLE_ENABLE_ACTIONS=false
+Environment=DOZZLE_ENABLE_SHELL=false
 
 HealthCmd=["/dozzle","healthcheck"]
 HealthInterval=60s

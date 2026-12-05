@@ -18,10 +18,26 @@
     state: restarted
     daemon_reload: true
 
-- name: load usb-backup nft
-  ansible.builtin.command:
-    argv: [nft, -f, /etc/nftables.d/usb-backup.nft]
-  changed_when: true
+- name: reload ssh
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded
+
+# One unit loads both nftables files at boot; restarting it reapplies them
+# without flushing netavark's tables. On a first --check run the unit does not
+# exist yet, so check mode never tries to restart it.
+- name: restart stick nftables
+  ansible.builtin.systemd:
+    name: stick-nftables.service
+    state: restarted
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: restart dozzle
+  ansible.builtin.systemd:
+    name: dozzle.service
+    state: restarted
+  when: not ansible_check_mode
 
 # Restarts only NM's dnsmasq; links stay up.
 - name: restart nm dnsmasq

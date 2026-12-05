@@ -1,0 +1,8 @@
+---
+# Host-specific retirement lists. Empty on every host that does not declare
+# them; no account, key or sudoers file is touched by default. Retirement is a
+# reversible disable: the record, UID and files stay, and no absent account is
+# created.
+ssh_retired_users: []
+ssh_retired_sudoers_files: []
+ssh_retired_authorized_keys: []
