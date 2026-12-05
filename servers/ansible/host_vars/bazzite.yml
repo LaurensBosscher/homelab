@@ -2,7 +2,20 @@
 # Bazzite root is an immutable composefs overlay with no free space.
 # Put the zswap backing store on the writable NVMe-backed /var.
 zswap_swapfile_path: /var/swapfile
+# The image ships Fedora's NTP pool and all SELinux tooling; system-hardening
+# must not call dnf here (rpm-ostree refuses it).
+chrony_pool: "2.fedora.pool.ntp.org"
 k3s_selinux_enabled: true
+# Permit the role's targeted enforcing reconciliation. It prechecks the
+# targeted policy, unlabeled paths and recent AVCs, then switches runtime
+# enforcing and rolls back to permissive if the transition logs denials.
+# Roll back explicitly:
+#   ansible-playbook site.yml --limit bazzite --tags selinux_enforce \
+#     -e selinux_mode=permissive
+selinux_mode: enforcing
+selinux_enforce_transition: true
+# The owner-approved `mitigations=off` karg is intentional. No task in this
+# repository manages kernel arguments; do not reconcile or remove it here.
 # Server-only for now: no desktop seat. Idle Wayland charged ~22GiB Shmem to
 # org.gnome.Shell@wayland.service. s1screen is USB-serial and does not need DRM.
 gdm_manage_autologin: true
@@ -20,6 +33,10 @@ s1screen_active_weekend_end: "00:00"
 # k3s-common points /var/lib/rancher/k3s/storage at this path so restic can
 # mount one hostPath on every node.
 k3s_local_path_storage: /var/mnt/data/local-path
+# k3s.service must wait for this mount before starting. The fstab entry keeps
+# nofail, so a missing disk leaves the host bootable for SSH recovery while
+# k3s stays down instead of writing PVCs to the root filesystem.
+k3s_storage_mount: /var/mnt/data
 k3s_local_path_fcontext: /mnt/data/local-path(/.*)?
 # The data disk (/dev/sda) is mounted without a filesystem label, so anything
 # outside local-path stayed unlabeled_t/mnt_t and container_t was denied.

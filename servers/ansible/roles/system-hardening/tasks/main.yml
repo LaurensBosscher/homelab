@@ -13,10 +13,13 @@
   notify: restart journald
   tags: [system-hardening, logging]
 
+# Fedora Atomic has no writable package database: dnf refuses to run there.
+# chrony comes from the image, so only verify it instead.
 - name: Install NTP client (chrony)
   ansible.builtin.dnf:
     name: chrony
     state: present
+  when: ansible_facts.pkg_mgr in ['dnf', 'dnf5']
   tags: [system-hardening, time-sync]
 
 - name: Detect whether chronyd was built with NTP server support
@@ -24,6 +27,15 @@
   register: chronyd_version
   changed_when: false
   failed_when: false
+  tags: [system-hardening, time-sync]
+
+- name: Assert the image provides chrony on rpm-ostree hosts
+  ansible.builtin.assert:
+    that: chronyd_version.rc == 0
+    fail_msg: >-
+      chronyd is not present. On an rpm-ostree host, layer chrony with
+      `rpm-ostree install chrony` and reboot before applying time-sync.
+  when: ansible_facts.pkg_mgr not in ['dnf', 'dnf5']
   tags: [system-hardening, time-sync]
 
 - name: Configure chronyd
@@ -57,10 +69,13 @@
     enabled: true
   tags: [system-hardening, time-sync]
 
+# The governor is written straight to sysfs; kernel-tools is not required for
+# it. Keep the package only on mutable dnf hosts, where dnf is safe to run.
 - name: Install CPU power management tools
   ansible.builtin.dnf:
     name: kernel-tools
     state: present
+  when: ansible_facts.pkg_mgr in ['dnf', 'dnf5']
   tags: [system-hardening, cpu-optimization]
 
 - name: Set CPU governor to performance
@@ -107,18 +122,45 @@
       - policycoreutils
       - policycoreutils-python-utils
     state: present
-  when: k3s_selinux_enabled | default(true) | bool
-  tags: [system-hardening, selinux]
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - ansible_facts.pkg_mgr in ['dnf', 'dnf5']
+  tags: [system-hardening, selinux, selinux_enforce]
 
-- name: Ensure SELinux is set to enforcing mode
-  ansible.builtin.lineinfile:
-    path: /etc/selinux/config
-    regexp: '^SELINUX='
-    line: 'SELINUX=enforcing'
-    state: present
-    backup: yes
-  when: k3s_selinux_enabled | default(true) | bool
-  tags: [system-hardening, selinux]
+# rpm-ostree images carry SELinux tooling and dnf cannot add it. Verify the
+# image instead of failing halfway through the role.
+- name: Check image-provided SELinux packages on rpm-ostree hosts
+  ansible.builtin.command:
+    argv: [rpm, -q, "{{ item }}"]
+  loop:
+    - selinux-policy
+    - selinux-policy-targeted
+    - policycoreutils
+    - policycoreutils-python-utils
+  register: system_hardening_selinux_packages
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - ansible_facts.pkg_mgr not in ['dnf', 'dnf5']
+  tags: [system-hardening, selinux, selinux_enforce]
+
+- name: Assert the image provides SELinux tooling
+  ansible.builtin.assert:
+    that:
+      - >-
+        system_hardening_selinux_packages.results | default([])
+        | rejectattr('rc', 'eq', 0) | list | length == 0
+    fail_msg: >-
+      Missing from this rpm-ostree image:
+      {{ system_hardening_selinux_packages.results | default([])
+         | rejectattr('rc', 'eq', 0) | map(attribute='item') | join(', ') }}.
+      Layer them with rpm-ostree and reboot before enabling SELinux.
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - ansible_facts.pkg_mgr not in ['dnf', 'dnf5']
+  tags: [system-hardening, selinux, selinux_enforce]
 
 - name: Ensure SELinux policy type is targeted
   ansible.builtin.lineinfile:
@@ -127,7 +169,242 @@
     line: 'SELINUXTYPE=targeted'
     state: present
   when: k3s_selinux_enabled | default(true) | bool
-  tags: [system-hardening, selinux]
+  tags: [system-hardening, selinux, selinux_enforce]
+
+- name: Validate requested SELinux mode
+  ansible.builtin.assert:
+    that:
+      - (selinux_mode | lower) in ['enforcing', 'permissive']
+    fail_msg: "selinux_mode must be 'enforcing' or 'permissive'."
+  when: k3s_selinux_enabled | default(true) | bool
+  tags: [system-hardening, selinux, selinux_enforce]
+
+- name: Read current SELinux mode
+  ansible.builtin.command:
+    argv: [getenforce]
+  register: system_hardening_selinux_current
+  changed_when: false
+  check_mode: false
+  when: k3s_selinux_enabled | default(true) | bool
+  tags: [system-hardening, selinux, selinux_enforce]
+
+- name: Refuse enforcing when SELinux is disabled
+  ansible.builtin.assert:
+    that:
+      - >-
+        system_hardening_selinux_current.stdout | default('')
+        in ['Enforcing', 'Permissive']
+    fail_msg: >-
+      SELinux is {{ system_hardening_selinux_current.stdout | default('unknown') }}.
+      Enable SELinux in the kernel/firmware configuration before requesting
+      enforcing.
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - (selinux_mode | lower) == 'enforcing'
+  tags: [system-hardening, selinux, selinux_enforce]
+
+# Read-only gates. They run in check mode too, so the dry run proves whether a
+# transition is safe. If any gate fails, nothing has been switched yet.
+- name: Precheck SELinux enforcing transition
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - (selinux_mode | lower) == 'enforcing'
+    - selinux_enforce_transition | bool
+    - (system_hardening_selinux_current.stdout | default('')) != 'Enforcing'
+  tags: [system-hardening, selinux, selinux_enforce]
+  block:
+    - name: Read SELinux status and loaded policy
+      ansible.builtin.command:
+        argv: [sestatus]
+      register: system_hardening_selinux_status
+      changed_when: false
+      check_mode: false
+
+    - name: Assert SELinux is enabled with the targeted policy
+      ansible.builtin.assert:
+        that:
+          - system_hardening_selinux_status.stdout is search('SELinux status:\s+enabled')
+          - system_hardening_selinux_status.stdout is search('Loaded policy name:\s+targeted')
+        fail_msg: >-
+          SELinux must be enabled with the targeted policy before enforcing.
+          Current status:
+          {{ system_hardening_selinux_status.stdout }}
+
+    - name: Check for a pending SELinux autorelabel
+      ansible.builtin.stat:
+        path: /.autorelabel
+      register: system_hardening_selinux_autorelabel
+
+    - name: Assert no SELinux relabel is pending
+      ansible.builtin.assert:
+        that:
+          - not system_hardening_selinux_autorelabel.stat.exists
+        fail_msg: >-
+          /.autorelabel exists. Reboot and let the relabel finish before
+          enabling enforcing.
+
+    - name: Read kernel command line for SELinux overrides
+      ansible.builtin.command:
+        argv: [cat, /proc/cmdline]
+      register: system_hardening_selinux_cmdline
+      changed_when: false
+      check_mode: false
+
+    - name: Assert the kernel does not force SELinux off
+      ansible.builtin.assert:
+        that:
+          - "'selinux=0' not in system_hardening_selinux_cmdline.stdout"
+          - "'enforcing=0' not in system_hardening_selinux_cmdline.stdout"
+        fail_msg: >-
+          The kernel command line disables or forces SELinux permissive:
+          {{ system_hardening_selinux_cmdline.stdout }}
+
+    - name: Find unlabeled files before enforcing
+      ansible.builtin.shell: |
+        find {{ selinux_precheck_paths | join(' ') }} \
+          -xdev -context '*:unlabeled_t:*' -print 2>/dev/null | head -20
+      register: system_hardening_selinux_unlabeled
+      changed_when: false
+      check_mode: false
+
+    - name: Assert no unlabeled files remain on managed paths
+      ansible.builtin.assert:
+        that:
+          - system_hardening_selinux_unlabeled.stdout | trim == ''
+        fail_msg: >-
+          Unlabeled files remain; run `restorecon -RFv` on these paths and
+          retry:
+          {{ system_hardening_selinux_unlabeled.stdout }}
+
+    - name: Read recent SELinux denials
+      ansible.builtin.command:
+        argv:
+          - journalctl
+          - -k
+          - --since
+          - "{{ selinux_avc_lookback }}"
+          - --no-pager
+          - -o
+          - cat
+          - -g
+          - "avc:  denied"
+      register: system_hardening_selinux_recent_avcs
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Assert no recent AVC denials
+      ansible.builtin.assert:
+        that:
+          - system_hardening_selinux_recent_avcs.stdout_lines | length == 0
+        fail_msg: >-
+          AVC denials were logged since {{ selinux_avc_lookback }}. Resolve or
+          explicitly accept them before enforcing (first lines):
+          {{ system_hardening_selinux_recent_avcs.stdout_lines[:5] | join('\n') }}
+
+# Runtime first, persistent config only after it passed. Any denial (default
+# threshold 0) or failed check rolls both the runtime and config back.
+- name: Transition SELinux to enforcing with AVC rollback
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - (selinux_mode | lower) == 'enforcing'
+    - selinux_enforce_transition | bool
+    - (system_hardening_selinux_current.stdout | default('')) != 'Enforcing'
+    - not ansible_check_mode
+  tags: [system-hardening, selinux, selinux_enforce]
+  block:
+    - name: Enable SELinux enforcing at runtime
+      ansible.builtin.command:
+        argv: [setenforce, "1"]
+      changed_when: true
+
+    - name: Wait for enforcing-mode AVCs
+      ansible.builtin.command:
+        argv: [sleep, "{{ selinux_enforce_avc_wait | int }}"]
+      changed_when: false
+
+    - name: Read AVCs since the transition
+      ansible.builtin.command:
+        argv:
+          - journalctl
+          - -k
+          - --since
+          - "{{ (selinux_enforce_avc_wait | int) + 5 }} seconds ago"
+          - --no-pager
+          - -o
+          - cat
+          - -g
+          - "avc:  denied"
+      register: system_hardening_selinux_transition_avcs
+      changed_when: false
+      failed_when: false
+
+    - name: Verify the transition produced no unexpected denials
+      ansible.builtin.assert:
+        that:
+          - >-
+            system_hardening_selinux_transition_avcs.stdout_lines | length
+            <= selinux_enforce_avc_threshold | int
+        fail_msg: >-
+          SELinux enforcing produced
+          {{ system_hardening_selinux_transition_avcs.stdout_lines | length }}
+          AVC denials (threshold {{ selinux_enforce_avc_threshold }}):
+          {{ system_hardening_selinux_transition_avcs.stdout_lines[:5] | join('\n') }}
+  rescue:
+    - name: Roll SELinux runtime back to permissive
+      ansible.builtin.command:
+        argv: [setenforce, "0"]
+      changed_when: true
+      failed_when: false
+
+    - name: Roll persistent SELinux mode back to permissive
+      ansible.builtin.lineinfile:
+        path: /etc/selinux/config
+        regexp: '^SELINUX='
+        line: 'SELINUX=permissive'
+        state: present
+        backup: true
+
+    - name: Fail after rolling SELinux back
+      ansible.builtin.fail:
+        msg: >-
+          SELinux was rolled back to permissive. Inspect
+          `journalctl -k -g 'avc:  denied'`, fix the policy or labels, then
+          rerun with --tags selinux_enforce.
+
+- name: Warn when enforcing is persisted without a runtime transition
+  ansible.builtin.debug:
+    msg: >-
+      SELINUX=enforcing will apply on the next boot, but this host did not opt
+      into selinux_enforce_transition. Set it true to gate the runtime switch
+      on policy/context prechecks and AVC rollback.
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - (selinux_mode | lower) == 'enforcing'
+    - not (selinux_enforce_transition | bool)
+    - (system_hardening_selinux_current.stdout | default('')) != 'Enforcing'
+  tags: [system-hardening, selinux, selinux_enforce]
+
+- name: Make SELinux permissive at runtime when requested
+  ansible.builtin.command:
+    argv: [setenforce, "0"]
+  changed_when: true
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - (selinux_mode | lower) == 'permissive'
+    - (system_hardening_selinux_current.stdout | default('')) == 'Enforcing'
+    - not ansible_check_mode
+  tags: [system-hardening, selinux, selinux_enforce]
+
+- name: Persist the requested SELinux mode
+  ansible.builtin.lineinfile:
+    path: /etc/selinux/config
+    regexp: '^SELINUX='
+    line: "SELINUX={{ selinux_mode | lower }}"
+    state: present
+    backup: true
+  when: k3s_selinux_enabled | default(true) | bool
+  tags: [system-hardening, selinux, selinux_enforce]
 
 # VPS nodes have no serial console wired up. Left alone, agetty respawns every
 # few seconds and writes "failed to get terminal attributes" to the journal.

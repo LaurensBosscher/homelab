@@ -1,6 +1,12 @@
 ---
 # Custom flannel net-conf passed to k3s as --flannel-conf on every node.
 k3s_flannel_conf_path: /etc/rancher/k3s/flannel-net-conf.json
+# Mount point of the disk that holds k3s_local_path_storage, when that disk is
+# separate from /. Non-empty makes the k3s unit require the mount at startup
+# (see templates/10-storage.conf.j2). Empty disables the drop-in.
+k3s_storage_mount: ""
+# Unit whose startup must wait for k3s_storage_mount.
+k3s_storage_service: "{{ 'k3s' if inventory_hostname in (groups['kubernetes_control_plane'] | default([])) else 'k3s-agent' }}"
 # Must match the k3s cluster CIDR (k3s default).
 k3s_cluster_cidr: 10.42.0.0/16
 # Host directories bind-mounted into pods, as semanage fcontext patterns.

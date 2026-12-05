@@ -1,5 +1,7 @@
 ---
-- name: restart sshd
+# Reload, never restart: existing sessions, including the one running Ansible,
+# keep their connections while new connections use the validated configuration.
+- name: reload sshd
   ansible.builtin.systemd:
     name: sshd
-    state: restarted
+    state: reloaded

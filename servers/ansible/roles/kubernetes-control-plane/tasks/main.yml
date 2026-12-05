@@ -23,14 +23,83 @@
   notify: restart k3s
   tags: [k3s, control-plane]
 
-- name: Persist CoreDNS placement for cross-region DNS availability
-  ansible.builtin.template:
-    src: coredns-config.yaml.j2
-    dest: /var/lib/rancher/k3s/server/manifests/coredns-config.yaml
+# The staged coredns.yaml is a raw AddOn in this k3s release, not a Helm
+# chart, and k3s rewrites it on every start. Transporting a HelmChartConfig
+# therefore never reached the Deployment. Skip the packaged manifest and own
+# the resources from coredns-managed.yaml so the two replicas survive AddOn
+# reapply and k3s restarts. The node controller still maintains NodeHosts
+# because coredns itself is not disabled.
+- name: Remove the retired CoreDNS HelmChartConfig manifest
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/server/manifests/coredns-config.yaml
+    state: absent
+  tags: [k3s, coredns]
+
+- name: Skip the packaged CoreDNS manifest
+  ansible.builtin.copy:
+    dest: /var/lib/rancher/k3s/server/manifests/coredns.yaml.skip
+    content: |
+      # Managed by Ansible: coredns-managed.yaml owns the CoreDNS resources.
     mode: "0644"
+  tags: [k3s, coredns]
+
+# Older single-replica troubleshooting pinned CoreDNS to bazzite. That
+# selector is not in the packaged or managed manifest, and AddOn apply
+# semantics leave unknown fields alone, so remove it explicitly. Set the
+# two-replica rollout settings in the same JSON patch: a bare selector
+# removal on the current one-replica Deployment would terminate its only pod
+# before a replacement can run.
+- name: Read the CoreDNS Deployment node selector
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - get
+      - deployment
+      - coredns
+      - -n
+      - kube-system
+      - -o
+      - "jsonpath={.spec.template.spec.nodeSelector}"
+  register: coredns_node_selector
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: [k3s, coredns]
+
+- name: Remove a stale single-node pin from CoreDNS
+  ansible.builtin.command:
+    argv:
+      - k3s
+      - kubectl
+      - patch
+      - deployment
+      - coredns
+      - -n
+      - kube-system
+      - --type=json
+      - -p
+      - >-
+        [{"op":"add","path":"/spec/replicas","value":2},
+         {"op":"add","path":"/spec/strategy","value":{"type":"RollingUpdate",
+         "rollingUpdate":{"maxUnavailable":0,"maxSurge":1}}},
+         {"op":"remove","path":"/spec/template/spec/nodeSelector/kubernetes.io~1hostname"}]
+  when:
+    - coredns_node_selector.rc | default(1) == 0
+    - "'kubernetes.io/hostname' in coredns_node_selector.stdout"
+  changed_when: true
+  tags: [k3s, coredns]
 
 - name: Forward external CoreDNS queries through the Blocky blocklist
   ansible.builtin.template:
     src: coredns-custom.yaml.j2
     dest: /var/lib/rancher/k3s/server/manifests/coredns-custom.yaml
     mode: "0644"
+  tags: [k3s, coredns]
+
+- name: Manage the CoreDNS Deployment and Service
+  ansible.builtin.template:
+    src: coredns-managed.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/coredns-managed.yaml
+    mode: "0644"
+  tags: [k3s, coredns]

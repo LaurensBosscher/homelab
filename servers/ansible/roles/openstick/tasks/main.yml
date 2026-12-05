@@ -7,6 +7,12 @@
   ansible.builtin.import_tasks: memory.yml
   tags: [openstick, openstick_memory]
 
+# Kept before the uplink reconfiguration: validates and reloads the running
+# daemon, then flushes handlers while the current SSH path is still usable.
+- name: Harden OpenStick SSH
+  ansible.builtin.import_tasks: ssh.yml
+  tags: [openstick, openstick_ssh]
+
 - name: Route the LAN address over USB
   ansible.builtin.import_tasks: uplink.yml
   tags: [openstick, openstick_uplink]
@@ -14,6 +20,12 @@
 - name: Configure OpenStick Cloudflare tunnel
   ansible.builtin.import_tasks: cloudflared.yml
   tags: [openstick, openstick_cloudflared]
+
+# Host-only native-auth database; installed before the quadlets so an invalid
+# file stops the run before Dozzle switches away from forward-proxy auth.
+- name: Configure Dozzle authentication
+  ansible.builtin.import_tasks: dozzle.yml
+  tags: [openstick, openstick_dozzle]
 
 # Every file in templates/quadlets is a unit; add or delete one to add or remove a
 # service. Also applied hourly by the X96 GitOps runner (tag gitops).

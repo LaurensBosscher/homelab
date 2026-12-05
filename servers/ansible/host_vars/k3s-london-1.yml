@@ -1,3 +1,12 @@
 # Cloned from k3s-london-2, so /etc/machine-id matches and Beszel would treat
 # both nodes as one system. Pin a fingerprint derived from this hostname.
 beszel_agent_fingerprint: e49f941c635768b2018fc9cc0561f9c640b7c1f2869d6f9d
+
+# Migration-era management access. The account is disabled, not deleted: its
+# record, UID and home stay, while login, sudo and supplementary groups are
+# removed. Root keeps key/cert login.
+ssh_retired_users: [systemd-admin]
+ssh_retired_sudoers_files: [/etc/sudoers.d/99-systemd-admin]
+ssh_retired_authorized_keys:
+  - user: root
+    key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIADbPcNipqYrqjdeR1/kyrj7COGo5apGKEkQ1uSDUyF8 claude-mgmt"

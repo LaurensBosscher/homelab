@@ -1,6 +1,9 @@
 ---
 x96_user: lbosscher
 x96_timezone: Europe/Zurich
+# Armbian's Debian release; used for the security archive's codename in
+# /etc/apt/apt.conf.d/50unattended-upgrades (trixie-security).
+x96_debian_codename: trixie
 x96_lan_cidr: 192.168.1.0/24
 # Static address on eth0 (NetworkManager). The X96 is the LAN's DHCP server
 # (AdGuard Home), so it cannot lease its own address; its DNS is external so it

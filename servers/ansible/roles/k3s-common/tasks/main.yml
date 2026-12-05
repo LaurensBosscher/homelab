@@ -265,6 +265,107 @@
   changed_when: k3s_run_fcontext_mod.rc == 0
   tags: [k3s, selinux]
 
+# The data disk is mounted with nofail so a missing disk never blocks boot.
+# Without this guard k3s would start against the empty mountpoint and write
+# PVCs to the root filesystem, where they look healthy until the disk returns.
+# RequiresMountsFor= makes k3s wait for the mount unit (and stay down if the
+# disk is absent) while the host itself remains bootable and SSH-recoverable.
+- name: Verify the k3s local-path data disk is actually mounted
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --noheadings
+      - --output
+      - TARGET
+      - --mountpoint
+      - "{{ k3s_storage_mount }}"
+  register: k3s_storage_mount_check
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Fail before touching local-path when the data disk is missing
+  ansible.builtin.assert:
+    that:
+      - k3s_storage_mount_check.rc | default(1) == 0
+    fail_msg: >-
+      {{ k3s_storage_mount }} is not mounted. k3s local-path lives below it,
+      so continuing would write PVCs to the root filesystem. Mount the data
+      disk and rerun. nofail keeps this host bootable and reachable while
+      k3s stays down.
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Keep local-path under the dedicated data disk
+  ansible.builtin.assert:
+    that:
+      - k3s_local_path_storage.startswith(k3s_storage_mount ~ '/')
+    fail_msg: >-
+      k3s_local_path_storage ({{ k3s_local_path_storage }}) is not below
+      k3s_storage_mount ({{ k3s_storage_mount }}). Fix the vars before k3s
+      writes local-path data to the wrong filesystem.
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Read the data disk fstab options
+  ansible.builtin.command:
+    argv:
+      - awk
+      - -v
+      - "m={{ k3s_storage_mount }}"
+      - '$1 !~ /^#/ && $2 == m { print $4; exit }'
+      - /etc/fstab
+  register: k3s_storage_fstab_options
+  changed_when: false
+  check_mode: false
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+# nofail is what lets a missing data disk leave the host in multi-user/SSH
+# instead of dropping to emergency mode. A mount unit defined elsewhere has
+# no fstab line; only validate an entry that actually exists.
+- name: Keep the data disk optional at boot
+  ansible.builtin.assert:
+    that:
+      - (k3s_storage_fstab_options.stdout | trim | length) == 0
+        or 'nofail' in (k3s_storage_fstab_options.stdout | trim).split(',')
+    fail_msg: >-
+      The fstab entry for {{ k3s_storage_mount }} must keep nofail. Without it
+      a missing data disk blocks local-fs and removes the SSH recovery path.
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Ensure the k3s storage drop-in directory exists
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ k3s_storage_service }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Gate k3s startup on the local-path data disk
+  ansible.builtin.template:
+    src: 10-storage.conf.j2
+    dest: "/etc/systemd/system/{{ k3s_storage_service }}.service.d/10-storage.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: reload systemd for k3s storage
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Remove the storage dependency when no dedicated disk is configured
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ k3s_storage_service }}.service.d/10-storage.conf"
+    state: absent
+  notify: reload systemd for k3s storage
+  when: k3s_storage_mount | length == 0
+  tags: [k3s, local-path, storage]
+
 # Restic's DaemonSet hostPath is /var/lib/rancher/k3s/storage (type Directory),
 # so the path has to exist before the pod can start. London uses that directory
 # as its local-path root. Bazzite's PVCs live on the data disk, so the k3s path

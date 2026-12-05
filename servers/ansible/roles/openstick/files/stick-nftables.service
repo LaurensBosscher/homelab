@@ -1,0 +1,14 @@
+[Unit]
+Description=Load OpenStick nftables filters
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# usb-backup is optional under --tags gitops; the Dozzle filter is not.
+ExecStart=-/usr/sbin/nft -f /etc/nftables.d/usb-backup.nft
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/dozzle-ingress.nft
+
+[Install]
+WantedBy=multi-user.target

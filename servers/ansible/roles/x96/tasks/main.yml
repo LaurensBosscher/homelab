@@ -25,6 +25,47 @@
     cache_valid_time: 3600
   tags: [x96_packages]
 
+# --- security updates --------------------------------------------------------
+# Daily APT metadata refresh and unattended installation from the Debian
+# security archive only. Reboots stay manual so they can be scheduled around
+# the LAN DNS/DHCP and game-server duties. Deliberately no `gitops` tag: the
+# hourly runner must not change package policy.
+- name: Install unattended security updates
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [x96_updates]
+
+- name: Enable daily APT list and upgrade runs
+  ansible.builtin.template:
+    src: 20auto-upgrades.j2
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  tags: [x96_updates]
+
+- name: Configure security-only unattended upgrades
+  ansible.builtin.template:
+    src: 50unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/50unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  tags: [x96_updates]
+
+- name: Enable periodic APT timers
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - apt-daily.timer
+    - apt-daily-upgrade.timer
+  tags: [x96_updates]
+
 - name: Set timezone
   community.general.timezone:
     name: "{{ x96_timezone }}"

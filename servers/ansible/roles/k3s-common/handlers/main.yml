@@ -19,3 +19,9 @@
   listen:
     - restart k3s-agent
     - reload systemd and restart k3s-agent
+
+# A RequiresMountsFor= drop-in only affects the next start, so reload the
+# manager without restarting a healthy k3s (avoids disrupting workloads).
+- name: reload systemd for k3s storage
+  ansible.builtin.systemd:
+    daemon_reload: true

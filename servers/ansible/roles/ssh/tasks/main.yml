@@ -1,56 +1,39 @@
 ---
-- name: Listen for SSH on all IPv4 interfaces
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: "^#?ListenAddress"
-    line: "ListenAddress 0.0.0.0"
-    create: no
-  notify: restart sshd
+# SSH is first-value-wins. Keep every managed authentication setting in the
+# earliest drop-in so a later distro, cloud-init or package drop-in cannot
+# re-enable password login. The effective configuration is asserted before the
+# handler reloads sshd. Reloading never closes the session Ansible runs over.
+- name: Ensure sshd drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
   tags: [ssh]
 
-- name: SSH hardening - Disable password authentication
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: "^#?PasswordAuthentication"
-    line: "PasswordAuthentication no"
-    create: no
-  notify: restart sshd
-  tags: [ssh]
-
-- name: SSH hardening - Set MaxAuthTries
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: "^#?MaxAuthTries"
-    line: "MaxAuthTries 3"
-    create: no
-  notify: restart sshd
-  tags: [ssh]
-
-- name: SSH hardening - Disable X11Forwarding
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: "^#?X11Forwarding"
-    line: "X11Forwarding no"
-    create: no
-  notify: restart sshd
-  tags: [ssh]
-
-- name: SSH hardening - Set ClientAliveInterval
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: "^#?ClientAliveInterval"
-    line: "ClientAliveInterval 300"
-    create: no
-  notify: restart sshd
-  tags: [ssh]
-
-- name: SSH hardening - Set ClientAliveCountMax
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: "^#?ClientAliveCountMax"
-    line: "ClientAliveCountMax 2"
-    create: no
-  notify: restart sshd
+- name: Configure SSH hardening in an early drop-in
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    content: |
+      # Managed by Ansible (roles/ssh). Drop-ins are expanded where sshd_config
+      # includes this directory; the first obtained value wins, so this file
+      # must sort before distro, cloud-init and migration drop-ins.
+      ListenAddress 0.0.0.0
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      # Keys and certificates keep working for root; passwords never do.
+      PermitRootLogin prohibit-password
+      MaxAuthTries 3
+      X11Forwarding no
+      ClientAliveInterval 300
+      ClientAliveCountMax 2
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: reload sshd
   tags: [ssh]
 
 # Allow only hybrid post-quantum key exchange. OpenSSH older than 9.0 (or a
@@ -90,7 +73,7 @@
     group: root
     mode: "0600"
     validate: /usr/sbin/sshd -t -f %s
-  notify: restart sshd
+  notify: reload sshd
   tags: [ssh]
 
 - name: Ensure sshd running
@@ -98,4 +81,187 @@
     name: sshd
     state: started
     enabled: true
+  tags: [ssh]
+
+# The account is disabled in place, not deleted. DenyUsers is global in this
+# drop-in; it blocks authentication and every SSH channel (shell, exec,
+# forwarding) for the retired accounts without entering a Match context.
+- name: Install SSH restrictions for retired accounts
+  ansible.builtin.template:
+    src: retired-accounts.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-retired-accounts.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  when: ssh_retired_users | length > 0
+  notify: reload sshd
+  tags: [ssh, ssh_retire]
+
+- name: Remove retired-account SSH restrictions when none are declared
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d/10-retired-accounts.conf
+    state: absent
+  when: ssh_retired_users | length == 0
+  notify: reload sshd
+  tags: [ssh, ssh_retire]
+
+# Host-specific lists are empty everywhere except the London agents. An
+# existing record is disabled, never deleted: UID, home and files stay. An
+# absent account is not recreated. OpenStick keys are not managed here.
+- name: Find existing retired SSH accounts
+  ansible.builtin.command:
+    argv: [getent, passwd, "{{ item }}"]
+  loop: "{{ ssh_retired_users }}"
+  register: ssh_retired_account_lookup
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: ssh_retired_users | length > 0
+  tags: [ssh, ssh_retire]
+
+- name: Disable existing retired SSH accounts
+  ansible.builtin.user:
+    name: "{{ item.item }}"
+    state: present
+    shell: /usr/sbin/nologin
+    password_lock: true
+  loop: "{{ ssh_retired_account_lookup.results | default([]) | selectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    label: "{{ item.item | default('retired account') }}"
+  when: ssh_retired_users | length > 0
+  tags: [ssh, ssh_retire]
+
+- name: Remove supplementary groups from existing retired accounts
+  ansible.builtin.user:
+    name: "{{ item.item }}"
+    groups: ""
+    append: false
+  loop: "{{ ssh_retired_account_lookup.results | default([]) | selectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    label: "{{ item.item | default('retired account') }}"
+  when: ssh_retired_users | length > 0
+  tags: [ssh, ssh_retire]
+
+- name: Remove retired authorized keys
+  ansible.posix.authorized_key:
+    user: "{{ item.user }}"
+    key: "{{ item.key }}"
+    state: absent
+  loop: "{{ ssh_retired_authorized_keys }}"
+  when: ssh_retired_authorized_keys | length > 0
+  tags: [ssh, ssh_retire]
+
+- name: Remove retired sudoers grants
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ ssh_retired_sudoers_files }}"
+  when: ssh_retired_sudoers_files | length > 0
+  tags: [ssh, ssh_retire]
+
+# Read-only and therefore forced on in check mode: otherwise the assert below
+# would run against a skipped result. In check mode the planned sudoers files
+# still exist, so only matches outside that list fail.
+- name: Search for remaining sudoers grants for retired accounts
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -R
+      - -l
+      - -E
+      - "{{ ssh_retired_users | map('regex_escape') | join('|') }}"
+      - /etc/sudoers
+      - /etc/sudoers.d
+  register: ssh_retired_sudoers_remaining
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: ssh_retired_users | length > 0
+  tags: [ssh, ssh_retire]
+
+- name: Assert no unplanned sudoers grant remains for a retired account
+  ansible.builtin.assert:
+    that:
+      - ssh_retired_sudoers_remaining.rc in [0, 1]
+      - >-
+        (not ansible_check_mode and ssh_retired_sudoers_remaining.rc == 1)
+        or (ansible_check_mode and
+            (ssh_retired_sudoers_remaining.stdout_lines | default([])
+             | difference(ssh_retired_sudoers_files) | length == 0))
+    fail_msg: >-
+      A sudoers file still names a retired account outside the files this role
+      removes:
+      {{ ssh_retired_sudoers_remaining.stdout_lines | default([]) | join(', ') }}.
+  when: ssh_retired_users | length > 0
+  tags: [ssh, ssh_retire]
+
+- name: Validate the complete SSH configuration
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -t]
+  changed_when: false
+  when: not ansible_check_mode
+  tags: [ssh]
+
+- name: Read effective SSH settings
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -T]
+  register: ssh_effective
+  changed_when: false
+  when: not ansible_check_mode
+  tags: [ssh]
+
+- name: Read effective SSH settings for root
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/sshd
+      - -T
+      - -C
+      - "user=root,host={{ ansible_facts.hostname | default(inventory_hostname) }},addr={{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
+  register: ssh_effective_root
+  changed_when: false
+  when: not ansible_check_mode
+  tags: [ssh]
+
+- name: Assert effective SSH authentication settings
+  ansible.builtin.assert:
+    that:
+      - item.stdout is search('(?im)^listenaddress 0\\.0\\.0\\.0:22$')
+      - item.stdout is search('(?im)^passwordauthentication no$')
+      - item.stdout is search('(?im)^kbdinteractiveauthentication no$')
+      - item.stdout is search('(?im)^pubkeyauthentication yes$')
+      - item.stdout is search('(?im)^permitrootlogin (prohibit-password|without-password)$')
+      - item.stdout is search('(?im)^maxauthtries 3$')
+      - item.stdout is search('(?im)^x11forwarding no$')
+      - item.stdout is search('(?im)^clientaliveinterval 300$')
+      - item.stdout is search('(?im)^clientalivecountmax 2$')
+    fail_msg: >-
+      sshd is not enforcing the managed drop-in ({{ item.cmd | default([]) | join(' ') }}).
+      Ensure /etc/ssh/sshd_config includes /etc/ssh/sshd_config.d/*.conf before
+      other directives. No reload was performed.
+  loop:
+    - "{{ ssh_effective }}"
+    - "{{ ssh_effective_root }}"
+  loop_control:
+    label: "{{ item.cmd | default([]) | join(' ') }}"
+  when: not ansible_check_mode
+  tags: [ssh]
+
+- name: Assert retired accounts are globally denied SSH
+  ansible.builtin.assert:
+    that:
+      - ssh_effective.stdout is search('(?im)^denyusers .*' ~ (item | regex_escape) ~ '( |$)')
+    fail_msg: >-
+      sshd -T does not show global DenyUsers for retired account
+      {{ item | default('?') }}. No reload was performed.
+  loop: "{{ ssh_retired_users }}"
+  loop_control:
+    label: "{{ item | default('retired account') }}"
+  when:
+    - ssh_retired_users | length > 0
+    - not ansible_check_mode
+  tags: [ssh, ssh_retire]
+
+- name: Reload sshd only after the effective configuration is verified
+  ansible.builtin.meta: flush_handlers
   tags: [ssh]

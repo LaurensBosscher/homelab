@@ -1,0 +1,82 @@
+---
+# Debian includes sshd_config.d before the rest of sshd_config and first value
+# wins. The drop-in is managed here; effective settings are asserted before the
+# handler reloads ssh, so a bad file leaves the current daemon running.
+- name: Ensure sshd drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [openstick, openstick_ssh]
+
+- name: Harden SSH in the early drop-in
+  ansible.builtin.copy:
+    src: 10-key-only.conf
+    dest: /etc/ssh/sshd_config.d/10-key-only.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: reload ssh
+  tags: [openstick, openstick_ssh]
+
+- name: Ensure ssh running
+  ansible.builtin.systemd:
+    name: ssh
+    state: started
+    enabled: true
+  tags: [openstick, openstick_ssh]
+
+- name: Validate the complete SSH configuration
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -t]
+  changed_when: false
+  when: not ansible_check_mode
+  tags: [openstick, openstick_ssh]
+
+- name: Read effective SSH settings
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -T]
+  register: openstick_ssh_effective
+  changed_when: false
+  when: not ansible_check_mode
+  tags: [openstick, openstick_ssh]
+
+- name: Read effective SSH settings for root
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/sshd
+      - -T
+      - -C
+      - "user=root,host={{ inventory_hostname }},addr={{ ansible_host | default('127.0.0.1') }}"
+  register: openstick_ssh_effective_root
+  changed_when: false
+  when: not ansible_check_mode
+  tags: [openstick, openstick_ssh]
+
+- name: Assert effective SSH authentication settings
+  ansible.builtin.assert:
+    that:
+      - item.stdout is search('(?im)^passwordauthentication no$')
+      - item.stdout is search('(?im)^kbdinteractiveauthentication no$')
+      - item.stdout is search('(?im)^pubkeyauthentication yes$')
+      - item.stdout is search('(?im)^permitrootlogin (prohibit-password|without-password)$')
+      - item.stdout is search('(?im)^maxauthtries 3$')
+      - item.stdout is search('(?im)^x11forwarding no$')
+    fail_msg: >-
+      sshd is not enforcing the managed drop-in ({{ item.cmd | default([]) | join(' ') }}).
+      Ensure /etc/ssh/sshd_config includes /etc/ssh/sshd_config.d/*.conf before
+      other directives. No reload was performed.
+  loop:
+    - "{{ openstick_ssh_effective }}"
+    - "{{ openstick_ssh_effective_root }}"
+  loop_control:
+    label: "{{ item.cmd | default([]) | join(' ') }}"
+  when: not ansible_check_mode
+  tags: [openstick, openstick_ssh]
+
+- name: Reload SSH only after the effective configuration is verified
+  ansible.builtin.meta: flush_handlers
+  tags: [openstick, openstick_ssh]
