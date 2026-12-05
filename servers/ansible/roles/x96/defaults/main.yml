@@ -69,10 +69,12 @@ x96_backup_paths:
   - /var/lib/openarena
   - /var/lib/openttd
 # AdGuard's query log and statistics change all day and nothing needs them
-# after a restore. The rest is regenerable tooling cache inside /var/lib/zeroclaw.
+# after a restore; the filter lists are re-downloaded on start. The rest is
+# regenerable tooling cache inside /var/lib/zeroclaw.
 x96_backup_excludes:
   - /var/lib/adguardhome/work/data/querylog*
   - /var/lib/adguardhome/work/data/stats*
+  - /var/lib/adguardhome/work/data/filters
   - "**/node_modules"
   - "**/.cache"
   - "**/__pycache__"

@@ -16,11 +16,18 @@ echo "[backup] $(date -Is) $(restic version)"
 [ -e {{ path }} ] || { echo "[backup] {{ path }} does not exist"; exit 1; }
 {% endfor %}
 
-if ! restic snapshots --latest 1 >/dev/null 2>&1; then
+# Exit code 10 means "no repository here" (restic >= 0.17). Anything else
+# (wrong key, network) must fail the run rather than try to init over it.
+rc=0
+restic cat config >/dev/null || rc=$?
+if [ "$rc" = 10 ]; then
   echo "[backup] initialising a new repository"
   restic init
   mkdir -p /var/lib/x96-backup
   touch /var/lib/x96-backup/initialised
+elif [ "$rc" != 0 ]; then
+  echo "[backup] cannot open $RESTIC_REPOSITORY (restic exit $rc)"
+  exit "$rc"
 fi
 
 restic backup \
