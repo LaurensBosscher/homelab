@@ -2,14 +2,17 @@
 Image=docker.io/henrygd/beszel-agent:0.21.2
 Network=host
 Volume=/run/podman/podman.sock:/var/run/docker.sock:ro
-Volume=/bin/busybox:/bin/busybox:ro
+# Distroless agent: need a static busybox; host /bin/busybox is dynamically linked.
+Volume=/usr/local/libexec/homelab-busybox:/bin/busybox:ro
 # systemd service stats (OpenTTD, OpenArena, chrony, vfd-status) over D-Bus.
 Volume=/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
 Environment=PORT=45876
 Environment="KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPTG+n6+kgv56HGaefE8EOlMdFBP2DioQBqYlctVC071"
 HealthCmd=["/bin/busybox","nc","-w3","127.0.0.1","45876"]
 HealthInterval=60s
-HealthStartPeriod=30s
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
 HealthOnFailure=kill
 [Service]
 MemoryMax=100M

@@ -3,7 +3,7 @@ Image=ghcr.io/twin/gatus:v5.38.0
 PublishPort=8081:8080
 Volume=/opt/stack/gatus/config:/config
 Volume=/opt/stack/gatus/data:/data
-Volume=/bin/busybox:/bin/busybox:ro
+Volume=/usr/local/libexec/homelab-busybox:/bin/busybox:ro
 Environment=GATUS_CONFIG_PATH=/config/config.yaml
 
 HealthCmd=["/bin/busybox","wget","-q","-O","/dev/null","http://127.0.0.1:8080/"]

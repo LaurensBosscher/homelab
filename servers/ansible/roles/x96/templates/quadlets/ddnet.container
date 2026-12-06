@@ -13,6 +13,12 @@ ReadOnly=true
 # then burns register attempts on IPv6 masters. Force IPv4 inside the netns.
 Sysctl=net.ipv6.conf.all.disable_ipv6=1
 Sysctl=net.ipv6.conf.default.disable_ipv6=1
+HealthCmd=["/bin/bash","-lc","grep -qi ':206F ' /proc/net/udp"]
+HealthInterval=60s
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
 [Service]
 MemoryMax=256M
 Restart=always
