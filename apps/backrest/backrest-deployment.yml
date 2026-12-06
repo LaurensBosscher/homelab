@@ -37,7 +37,7 @@ spec:
         # the managed user first so a default (auth disabled) or UI-disabled
         # config can never come up exposed. Missing user/hash fails the pod.
         - name: ensure-auth
-          image: python:3.12-alpine
+          image: python:3.15-alpine
           command: ["python3", "/scripts/ensure-auth.py"]
           env:
             - name: BACKREST_CONFIG
