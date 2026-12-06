@@ -1,15 +1,13 @@
 #!/usr/bin/python3
-"""Rotate CPU temperature and load averages on the front VFD.
+"""Rotate CPU temperature and 15-minute load on the front VFD.
 
 openvfd is a 4-character display (vfd_chars=4). Closing /dev/openvfd powers
 the panel off, so the fd stays open for the process lifetime.
 
 Frames (5s each):
-  TEMP  — cpu-thermal °C (falls back to thermal_zone0)
-  L1.x  — 1-minute loadavg
-  5y.y  — 5-minute loadavg (leading digit is the window)
-  15z.z — 15-minute, shown as two 4-char frames when >= 10: "15zz" is too wide,
-          so we use "15.z" truncated via "tX.Y" where t marks the 15m window
+  TEMP — cpu-thermal °C only (never ddr-thermal)
+  L15  — label for the 15-minute load window
+  0.79 — that load as a 2-decimal float (falls back to 1/0 decimals when >=10)
 """
 from __future__ import annotations
 
@@ -29,36 +27,27 @@ def frame(mode: int, temp: int = 0, text: bytes = b"") -> bytes:
 
 
 def cpu_temp_c() -> int:
-    """Prefer the zone typed cpu-thermal; otherwise thermal_zone0."""
+    """cpu-thermal only. ddr-thermal is memory and must not be shown."""
     for zone in sorted(THERMAL_ROOT.glob("thermal_zone*")):
         type_path = zone / "type"
         temp_path = zone / "temp"
-        if not temp_path.exists():
+        if not type_path.exists() or not temp_path.exists():
             continue
-        kind = type_path.read_text().strip() if type_path.exists() else ""
-        if kind == "cpu-thermal":
-            return int(temp_path.read_text()) // 1000
-    return int((THERMAL_ROOT / "thermal_zone0" / "temp").read_text()) // 1000
+        if type_path.read_text().strip() != "cpu-thermal":
+            continue
+        return int(temp_path.read_text()) // 1000
+    raise RuntimeError("no cpu-thermal zone")
 
 
-def load_frames(load1: float, load5: float, load15: float) -> list[bytes]:
-    """Pack load averages into <=4 visible characters each."""
-    # L0.7 / L1.2 / L12  (1m). Drop decimal when >= 10 so it still fits.
-    if load1 >= 10:
-        one = b"L%3.0f" % load1
+def load15_frames(load15: float) -> list[bytes]:
+    """Label + value. Value uses 2 decimals while it still fits in 4 chars."""
+    if load15 < 10:
+        value = b"%4.2f" % load15  # 0.79 / 1.23 / 9.99
+    elif load15 < 100:
+        value = b"%4.1f" % load15  # 12.3
     else:
-        one = b"L%3.1f" % load1
-    # 5m window marked with leading '5'
-    if load5 >= 10:
-        five = b"5%3.0f" % load5
-    else:
-        five = b"5%3.1f" % load5
-    # 15m window marked with leading 't' (fifteen) — '15' alone burns 2 chars.
-    if load15 >= 10:
-        fifteen = b"t%3.0f" % load15
-    else:
-        fifteen = b"t%3.1f" % load15
-    return [one[:4], five[:4], fifteen[:4]]
+        value = b"%4.0f" % load15  #  123
+    return [b"L15", value[:4]]
 
 
 def main() -> None:
@@ -66,7 +55,7 @@ def main() -> None:
     while True:
         os.write(fd, frame(MODE_TEMPERATURE, cpu_temp_c()))
         time.sleep(INTERVAL)
-        for text in load_frames(*os.getloadavg()):
+        for text in load15_frames(os.getloadavg()[2]):
             os.write(fd, frame(MODE_TITLE, text=text))
             time.sleep(INTERVAL)
 
