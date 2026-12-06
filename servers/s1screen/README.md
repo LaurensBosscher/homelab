@@ -7,7 +7,8 @@ This tree replaces Proxmox guest lists with **Kubernetes counts + host metrics**
 
 ## Display
 
-- Hours: **18:00–00:00** (blank + LED off otherwise)
+- Hours: **24/7** (`active.enabled=false`). Blanking saved LED/USB work more than
+  meaningful host CPU; TFT burn-in risk is low (possible mild image retention).
 - Host: CPU / MEM / SWAP / °C rings, RAPL W, CPU GHz, NIC ↓↑, load
 - Cluster: nodes Ready, pods run/pend/fail, cluster CPU/mem bars, `/var` disk
 

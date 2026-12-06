@@ -9,6 +9,10 @@ UserNS=auto
 DropCapability=all
 NoNewPrivileges=true
 ReadOnly=true
+# Games bridge is IPv4-only but the kernel still gives link-local IPv6; DDNet
+# then burns register attempts on IPv6 masters. Force IPv4 inside the netns.
+Sysctl=net.ipv6.conf.all.disable_ipv6=1
+Sysctl=net.ipv6.conf.default.disable_ipv6=1
 [Service]
 MemoryMax=256M
 Restart=always

@@ -8,9 +8,10 @@ disk_path = "/var"          # host disk bar (/var is the NVMe fill that matters 
 disk_label = "VAR"
 
 [active]
-# Panel shows metrics only inside these windows; black + LED idle outside.
-enabled = true
-start = "18:00"           # Mon-Fri
+# false = 24/7 metrics. true = blank + LED idle outside the windows below.
+# TFT burn-in risk is low; blanking mainly saves LED power / USB churn.
+enabled = false
+start = "18:00"           # Mon-Fri (only if enabled)
 end = "00:00"
 weekend_start = "08:00"   # Sat-Sun
 weekend_end = "00:00"

@@ -2,11 +2,11 @@
 sv_name "x96"
 sv_map "{{ x96_ddnet_map }}"
 sv_port 8303
-# IPv4 bind. Public register stays off until the games bridge can reach
-# master1.ddnet.org:443 (currently libcurl error 7) — same class of failure
-# as Luanti's WAN UDP 409. Re-enable with sv_register 1 after that works.
+# IPv4 bind. Public register works over IPv4 (listed on master1). IPv6 register
+# attempts still log libcurl error 7; Quadlet disables IPv6 in the netns so
+# those paths fail fast and are noise only.
 bindaddr "0.0.0.0"
-sv_register 0
+sv_register 1
 sv_test_cmds 0
 sv_max_clients {{ x96_ddnet_max_clients }}
 # No log file on the eMMC; stdout goes to journald.

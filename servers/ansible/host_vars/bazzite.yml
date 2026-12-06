@@ -25,6 +25,7 @@ gpu_disable: false
 # SZBox S1 front TFT + LED (host + Kubernetes metrics).
 s1screen_enabled: true
 s1screen_led_meter: max
+s1screen_active_enabled: false
 s1screen_active_start: "18:00"
 s1screen_active_end: "00:00"
 s1screen_active_weekend_start: "08:00"
