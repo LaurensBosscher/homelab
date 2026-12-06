@@ -1,10 +1,8 @@
 # Managed by Ansible (roles/x96). Mounted read-only; Luanti's save-on-exit fails harmlessly.
 server_name = x96
 server_description = Community Luanti server on the X96
-# Off until WAN UDP/30000 answers external pings. Master list returns 409
-# ("did not respond to ping") for 84.226.17.204 — verified from London.
-# Re-enable after the router forwards udp/30000 to this host.
-server_announce = false
+# Sunrise port-forward udp/30000 -> 192.168.1.116 re-enabled 2026-12-06.
+server_announce = true
 port = 30000
 ipv6_server = false
 max_users = {{ x96_luanti_max_users }}

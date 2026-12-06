@@ -7,7 +7,9 @@ s1screen_refresh: 5
 s1screen_net_iface: enp2s0
 s1screen_disk_path: /var
 s1screen_disk_label: VAR
-s1screen_active_enabled: true
+# TFT 320×170: blanking mainly saves LED + skips k8s polls; burn-in risk is low
+# vs OLED (possible mild image retention only). Show metrics 24/7.
+s1screen_active_enabled: false
 s1screen_active_start: "18:00"
 s1screen_active_end: "00:00"
 s1screen_active_weekend_start: "08:00"
