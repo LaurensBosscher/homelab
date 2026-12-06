@@ -535,6 +535,29 @@
   ansible.builtin.import_tasks: cloudflared.yml
   tags: [x96_cloudflared]
 
+# Distroless + UserNS=auto healthchecks cannot exec the host's dynamic busybox
+# (no glibc loader in the container). Keep a static copy for snowflake-proxy.
+- name: Install static busybox for UserNS healthchecks
+  ansible.builtin.shell: |
+    set -euo pipefail
+    dest=/usr/local/libexec/homelab-busybox
+    if [ -x "$dest" ] && file -b "$dest" | grep -q 'statically linked'; then
+      echo present
+      exit 0
+    fi
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    cd "$tmp"
+    apt-get download busybox-static
+    dpkg-deb -x busybox-static_*.deb root
+    install -D -m 0755 root/usr/bin/busybox "$dest"
+    echo installed
+  args:
+    executable: /bin/bash
+  register: x96_homelab_busybox
+  changed_when: "'installed' in x96_homelab_busybox.stdout"
+  tags: [x96_quadlets, gitops]
+
 # Every file in templates/quadlets is a unit; add or delete one to add or remove a
 # service. Applied hourly by the GitOps runner below (tag gitops).
 - name: Configure quadlets

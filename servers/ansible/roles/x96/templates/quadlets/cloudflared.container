@@ -11,7 +11,14 @@ EnvironmentFile=/etc/cloudflared/tunnel.env
 Exec=tunnel --metrics 127.0.0.1:20241 run
 DropCapability=all
 NoNewPrivileges=true
+Volume=/bin/busybox:/bin/busybox:ro
 ReadOnly=true
+HealthCmd=["/bin/busybox","wget","-q","-O","/dev/null","http://127.0.0.1:20241/ready"]
+HealthInterval=60s
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
 [Service]
 MemoryMax=128M
 Restart=always

@@ -1,15 +1,16 @@
 [Container]
 Image=ghcr.io/gabe565/castsponsorskip:0.8.3
 Network=host
-Volume=/bin/busybox:/bin/busybox:ro
+# Image ships its own Alpine busybox; do not overlay the host's dynamic binary.
 HealthCmd=["/bin/busybox","grep","-q",".","/proc/1/cmdline"]
 HealthInterval=60s
 HealthRetries=3
 HealthTimeout=10s
 HealthStartPeriod=30s
+HealthOnFailure=kill
 [Service]
 MemoryMax=64M
-Restart=on-failure
+Restart=always
 RestartSec=10s
 [Install]
 WantedBy=multi-user.target

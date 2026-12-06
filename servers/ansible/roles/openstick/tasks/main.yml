@@ -35,6 +35,29 @@
   ansible.builtin.import_tasks: dozzle.yml
   tags: [openstick, openstick_dozzle]
 
+# Distroless healthchecks cannot exec the host's dynamic busybox (no glibc
+# loader in the container). Keep a static copy for beszel/gatus/cloudflared.
+- name: Install static busybox for distroless healthchecks
+  ansible.builtin.shell: |
+    set -euo pipefail
+    dest=/usr/local/libexec/homelab-busybox
+    if [ -x "$dest" ] && file -b "$dest" | grep -q 'statically linked'; then
+      echo present
+      exit 0
+    fi
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    cd "$tmp"
+    apt-get download busybox-static
+    dpkg-deb -x busybox-static_*.deb root
+    install -D -m 0755 root/usr/bin/busybox "$dest"
+    echo installed
+  args:
+    executable: /bin/bash
+  register: openstick_homelab_busybox
+  changed_when: "'installed' in openstick_homelab_busybox.stdout"
+  tags: [openstick, openstick_quadlets, gitops]
+
 # Every file in templates/quadlets is a unit; add or delete one to add or remove a
 # service. Also applied hourly by the X96 GitOps runner (tag gitops).
 - name: Configure OpenStick quadlets

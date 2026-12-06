@@ -10,6 +10,12 @@ UserNS=auto
 DropCapability=all
 NoNewPrivileges=true
 ReadOnly=true
+HealthCmd=["/bin/bash","-lc","grep -qi ':6D38 ' /proc/net/udp"]
+HealthInterval=60s
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
 [Service]
 MemoryMax=512M
 Restart=always

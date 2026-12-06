@@ -10,7 +10,15 @@ Exec=-capacity {{ x96_snowflake_capacity }} -summary-interval 10m -metrics -metr
 UserNS=auto
 DropCapability=all
 NoNewPrivileges=true
+# Static busybox: dynamic /bin/busybox cannot exec under UserNS=auto (missing loader).
+Volume=/usr/local/libexec/homelab-busybox:/bin/busybox:ro
 ReadOnly=true
+HealthCmd=["/bin/busybox","wget","-q","-O","/dev/null","http://127.0.0.1:{{ x96_snowflake_metrics_port }}/debug/vars"]
+HealthInterval=60s
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
 [Service]
 MemoryMax=256M
 Restart=always

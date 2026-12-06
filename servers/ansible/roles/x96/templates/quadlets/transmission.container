@@ -13,6 +13,12 @@ UserNS=auto
 DropCapability=all
 NoNewPrivileges=true
 ReadOnly=true
+HealthCmd=["/bin/bash","-lc","timeout 3 bash -c '</dev/tcp/127.0.0.1/9091'"]
+HealthInterval=60s
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
 [Service]
 MemoryMax=384M
 Restart=always
