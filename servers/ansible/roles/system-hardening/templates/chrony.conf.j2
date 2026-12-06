@@ -2,7 +2,8 @@
 {% if chrony_pool %}
 pool {{ chrony_pool }} iburst
 {% endif %}
-{% for server in chrony_extra_servers | default([]) %}
+{# chrony_extra_servers_effective is filtered in tasks (skip self). #}
+{% for server in chrony_extra_servers_effective | default(chrony_extra_servers | default([])) %}
 server {{ server }} iburst
 {% endfor %}
 sourcedir /run/chrony-dhcp
@@ -11,6 +12,6 @@ makestep 1.0 3
 rtcsync
 ntsdumpdir /var/lib/chrony
 logdir /var/log/chrony
-{% for cidr in chrony_allow_cidrs | default([]) %}
+{% for cidr in chrony_allow_cidrs_effective | default(chrony_allow_cidrs | default([])) %}
 allow {{ cidr }}
 {% endfor %}

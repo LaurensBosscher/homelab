@@ -2,10 +2,14 @@
 # Fetch GITOPS_REF of GITOPS_REPO and apply x96.yml and openstick.yml with
 # --tags gitops over SSH. Run by homelab-gitops.service; homelab-gitops-notify
 # reports the result from the files in $state.
+#
+# X96-16: skip ansible when HEAD is unchanged, but force a full reconcile
+# at least once per FORCE_EVERY seconds (default 24h) so drift still heals.
 set -euo pipefail
 
 state=/var/lib/homelab-gitops
 repo=$state/repo
+force_every=${GITOPS_FORCE_EVERY_SEC:-86400}
 mkdir -p "$state"
 rm -f "$state/commit" "$state/last-run.log"
 
@@ -15,7 +19,25 @@ fi
 git -C "$repo" fetch --quiet --depth 1 origin "$GITOPS_REF"
 git -C "$repo" checkout --quiet --force --detach FETCH_HEAD
 git -C "$repo" clean -fdxq
-git -C "$repo" log -1 --format='%H %s' >"$state/commit"
+
+new=$(git -C "$repo" rev-parse HEAD)
+printf '%s %s\n' "$new" "$(git -C "$repo" log -1 --format='%s')" >"$state/commit"
+
+last_commit_file=$state/last-applied-commit
+last_full_file=$state/last-full-reconcile
+now=$(date +%s)
+last_full=0
+[ -f "$last_full_file" ] && last_full=$(cat "$last_full_file" 2>/dev/null || echo 0)
+force=0
+if [ $((now - last_full)) -ge "$force_every" ]; then
+  force=1
+fi
+
+if [ "$force" -eq 0 ] && [ -f "$last_commit_file" ] && [ "$(cat "$last_commit_file")" = "$new" ]; then
+  echo "gitops: $new unchanged; SHA fast-path skip (next forced reconcile in $((force_every - (now - last_full)))s)" \
+    | tee "$state/last-run.log"
+  exit 0
+fi
 
 cd "$repo/servers/ansible"
 export PATH=/opt/homelab-gitops/venv/bin:$PATH
@@ -33,4 +55,9 @@ for playbook in x96.yml openstick.yml; do
     -e '{"ansible_ssh_common_args": "-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"}' \
     2>&1 | tee -a "$state/last-run.log" || rc=1
 done
+
+if [ "$rc" -eq 0 ]; then
+  printf '%s\n' "$new" >"$last_commit_file"
+  printf '%s\n' "$now" >"$last_full_file"
+fi
 exit "$rc"

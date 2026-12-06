@@ -1,30 +1,73 @@
 #!/usr/bin/python3
-"""Rotate CPU temperature and 1-min load on the front VFD.
+"""Rotate CPU temperature and load averages on the front VFD.
 
-The openvfd driver powers the display off when /dev/openvfd is closed,
-so the device stays open for the process lifetime.
+openvfd is a 4-character display (vfd_chars=4). Closing /dev/openvfd powers
+the panel off, so the fd stays open for the process lifetime.
+
+Frames (5s each):
+  TEMP  — cpu-thermal °C (falls back to thermal_zone0)
+  L1.x  — 1-minute loadavg
+  5y.y  — 5-minute loadavg (leading digit is the window)
+  15z.z — 15-minute, shown as two 4-char frames when >= 10: "15zz" is too wide,
+          so we use "15.z" truncated via "tX.Y" where t marks the 15m window
 """
+from __future__ import annotations
+
 import os
 import struct
 import time
+from pathlib import Path
 
 MODE_TITLE, MODE_TEMPERATURE = 4, 5
 FMT = "<HBB6BH4B2H512s128s"  # struct vfd_display_data
 INTERVAL = 5
+THERMAL_ROOT = Path("/sys/class/thermal")
 
 
 def frame(mode: int, temp: int = 0, text: bytes = b"") -> bytes:
-    return struct.pack(FMT, mode, 0, temp, *([0] * 13), text, b"")
+    return struct.pack(FMT, mode, 0, temp, *([0] * 13), text[:512], b"")
+
+
+def cpu_temp_c() -> int:
+    """Prefer the zone typed cpu-thermal; otherwise thermal_zone0."""
+    for zone in sorted(THERMAL_ROOT.glob("thermal_zone*")):
+        type_path = zone / "type"
+        temp_path = zone / "temp"
+        if not temp_path.exists():
+            continue
+        kind = type_path.read_text().strip() if type_path.exists() else ""
+        if kind == "cpu-thermal":
+            return int(temp_path.read_text()) // 1000
+    return int((THERMAL_ROOT / "thermal_zone0" / "temp").read_text()) // 1000
+
+
+def load_frames(load1: float, load5: float, load15: float) -> list[bytes]:
+    """Pack load averages into <=4 visible characters each."""
+    # L0.7 / L1.2 / L12  (1m). Drop decimal when >= 10 so it still fits.
+    if load1 >= 10:
+        one = b"L%3.0f" % load1
+    else:
+        one = b"L%3.1f" % load1
+    # 5m window marked with leading '5'
+    if load5 >= 10:
+        five = b"5%3.0f" % load5
+    else:
+        five = b"5%3.1f" % load5
+    # 15m window marked with leading 't' (fifteen) — '15' alone burns 2 chars.
+    if load15 >= 10:
+        fifteen = b"t%3.0f" % load15
+    else:
+        fifteen = b"t%3.1f" % load15
+    return [one[:4], five[:4], fifteen[:4]]
 
 
 def main() -> None:
     fd = os.open("/dev/openvfd", os.O_WRONLY)
-    with open("/sys/class/thermal/thermal_zone0/temp") as tz:
-        while True:
-            tz.seek(0)
-            os.write(fd, frame(MODE_TEMPERATURE, int(tz.read()) // 1000))
-            time.sleep(INTERVAL)
-            os.write(fd, frame(MODE_TITLE, text=b"L%3.1f" % os.getloadavg()[0]))
+    while True:
+        os.write(fd, frame(MODE_TEMPERATURE, cpu_temp_c()))
+        time.sleep(INTERVAL)
+        for text in load_frames(*os.getloadavg()):
+            os.write(fd, frame(MODE_TITLE, text=text))
             time.sleep(INTERVAL)
 
 

@@ -7,6 +7,9 @@ metadata:
     app.kubernetes.io/part-of: homelab
 spec:
   replicas: 1
+  # SQLite on a PVC: never run two writers (default RollingUpdate can briefly).
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: shiori

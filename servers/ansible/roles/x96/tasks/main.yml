@@ -113,13 +113,83 @@
   ansible.builtin.import_tasks: journal.yml
   tags: [x96, x96_logging, gitops]
 
-- name: Install sysctl tuning
+- name: Install sysctl tuning (basename sorts after Armbian 99-*)
   ansible.builtin.copy:
-    src: 90-x96.conf
-    dest: /etc/sysctl.d/90-x96.conf
+    src: zzz-x96.conf
+    dest: /etc/sysctl.d/zzz-x96.conf
     mode: "0644"
   notify: Apply sysctl
   tags: [x96_tuning]
+
+- name: Remove superseded sysctl drop-ins
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/sysctl.d/90-x96.conf
+    - /etc/sysctl.d/99-zzz-x96.conf
+  notify: Apply sysctl
+  tags: [x96_tuning]
+
+- name: Neutralize Armbian wmem_max so zzz-x96 wins
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: '^net\.core\.wmem_max\s*=\s*.*'
+    replace: '# net.core.wmem_max managed by /etc/sysctl.d/zzz-x96.conf'
+  loop:
+    - /etc/sysctl.conf
+    - /etc/sysctl.d/99-zz-armbian-tuning-profile.conf
+  notify: Apply sysctl
+  tags: [x96_tuning]
+
+- name: Configure host resolved for public DNS (not AdGuard)
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/10-x96-dns.conf
+    mode: "0644"
+    content: |
+      # Ansible managed (X96-9). AdGuard (NextDNS) is LAN DNS; the host
+      # resolver stays on public upstreams so AdGuard↔resolved cannot loop.
+      # Private reverse is handled by AdGuard (rdns + explicit PTR upstreams).
+      [Resolve]
+      DNS=1.1.1.1 9.9.9.9
+      FallbackDNS=8.8.8.8
+      Domains=~.
+      LLMNR=no
+      MulticastDNS=no
+      DNSSEC=no
+  notify: Restart systemd-resolved
+  tags: [x96_tuning, x96_dns]
+
+- name: Point AdGuard private PTR lookups at public resolvers
+  ansible.builtin.shell: |
+    set -e
+    conf=/var/lib/adguardhome/conf/AdGuardHome.yaml
+    python3 - <<'PY'
+    from pathlib import Path
+    p = Path("/var/lib/adguardhome/conf/AdGuardHome.yaml")
+    text = p.read_text()
+    needle = "  local_ptr_upstreams: []"
+    repl = "  local_ptr_upstreams:\n    - 1.1.1.1\n    - 9.9.9.9"
+    if needle in text:
+        p.write_text(text.replace(needle, repl, 1))
+        print("changed")
+    elif "local_ptr_upstreams:\n    - 1.1.1.1" in text:
+        print("ok")
+    else:
+        print("skip")
+    PY
+  register: x96_adguard_ptr
+  changed_when: "'changed' in x96_adguard_ptr.stdout"
+  failed_when: false
+  tags: [x96_tuning, x96_dns]
+
+- name: Prefer ordered journaling on the eMMC root
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '(UUID=[^\s]+\s+/\s+ext4\s+)([^\s]+)'
+    replace: '\1defaults,noatime,nodiratime,commit=600,data=ordered,errors=remount-ro'
+  notify: Remount root ordered
+  tags: [x96_tuning, x96_storage]
 
 - name: Enable weekly fstrim
   ansible.builtin.systemd:
