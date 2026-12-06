@@ -541,7 +541,7 @@
   ansible.builtin.shell: |
     set -euo pipefail
     dest=/usr/local/libexec/homelab-busybox
-    if [ -x "$dest" ] && file -b "$dest" | grep -q 'statically linked'; then
+    if [ -x "$dest" ] && ! readelf -l "$dest" | grep -q INTERP; then
       echo present
       exit 0
     fi

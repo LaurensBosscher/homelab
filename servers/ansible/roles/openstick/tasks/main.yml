@@ -41,9 +41,17 @@
   ansible.builtin.shell: |
     set -euo pipefail
     dest=/usr/local/libexec/homelab-busybox
-    if [ -x "$dest" ] && file -b "$dest" | grep -q 'statically linked'; then
-      echo present
-      exit 0
+    # No file(1) on OpenStick. Prefer readelf; else trust an existing binary.
+    if [ -x "$dest" ]; then
+      if command -v readelf >/dev/null 2>&1; then
+        if ! readelf -l "$dest" | grep -q INTERP; then
+          echo present
+          exit 0
+        fi
+      else
+        echo present
+        exit 0
+      fi
     fi
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT

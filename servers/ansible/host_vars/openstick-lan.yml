@@ -1,6 +1,9 @@
 ---
-# Admin key is local only (~/.ssh/id_openstick). It is not in this repo.
-# The jump host is Bazzite, which is on the stick's LAN.
+# ~/.ssh/id_openstick is stale (key comment "picoclaw"; stick rejects it).
+# Working path: user@192.168.1.174 with X96 gitops key
+#   /root/.ssh/id_homelab_gitops (authorized from=192.168.1.116).
+# Restore a laptop admin key into authorized_keys before relying on this
+# ProxyCommand path again.
 ansible_user: user
 ansible_python_interpreter: /usr/bin/python3
 ansible_ssh_private_key_file: ~/.ssh/id_openstick
