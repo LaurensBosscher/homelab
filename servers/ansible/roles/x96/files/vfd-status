@@ -6,8 +6,7 @@ the panel off, so the fd stays open for the process lifetime.
 
 Frames (5s each):
   TEMP — cpu-thermal °C only (never ddr-thermal)
-  L15  — label for the 15-minute load window
-  0.79 — that load as a 2-decimal float (falls back to 1/0 decimals when >=10)
+  0.79 — 15-minute load as a 2-decimal float (falls back to 1/0 decimals when >=10)
 """
 from __future__ import annotations
 
@@ -39,15 +38,15 @@ def cpu_temp_c() -> int:
     raise RuntimeError("no cpu-thermal zone")
 
 
-def load15_frames(load15: float) -> list[bytes]:
-    """Label + value. Value uses 2 decimals while it still fits in 4 chars."""
+def load15_frame(load15: float) -> bytes:
+    """15m load only. Uses 2 decimals while it still fits in 4 chars."""
     if load15 < 10:
         value = b"%4.2f" % load15  # 0.79 / 1.23 / 9.99
     elif load15 < 100:
         value = b"%4.1f" % load15  # 12.3
     else:
         value = b"%4.0f" % load15  #  123
-    return [b"L15", value[:4]]
+    return value[:4]
 
 
 def main() -> None:
@@ -55,9 +54,8 @@ def main() -> None:
     while True:
         os.write(fd, frame(MODE_TEMPERATURE, cpu_temp_c()))
         time.sleep(INTERVAL)
-        for text in load15_frames(os.getloadavg()[2]):
-            os.write(fd, frame(MODE_TITLE, text=text))
-            time.sleep(INTERVAL)
+        os.write(fd, frame(MODE_TITLE, text=load15_frame(os.getloadavg()[2])))
+        time.sleep(INTERVAL)
 
 
 if __name__ == "__main__":
