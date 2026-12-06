@@ -2,7 +2,10 @@
 Description=Hourly GitOps run for the X96 and OpenStick
 
 [Timer]
-OnCalendar=hourly
+# Daytime only: nightly spikes at :xx were waking the VFD load/temp and
+# burning ~90s CPU for no-op reconciles. SHA fast-path still runs; this
+# just avoids the busy window while people sleep.
+OnCalendar=*-*-* 07..23:00:00
 RandomizedDelaySec=10m
 Persistent=true
 

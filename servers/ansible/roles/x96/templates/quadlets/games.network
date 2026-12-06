@@ -3,3 +3,5 @@
 [Network]
 NetworkName=games
 Subnet={{ x96_games_subnet }}
+# No ULA/GUA on the games bridge — stops DDNet/Mumble IPv6 register noise (X96-3).
+IPv6=false

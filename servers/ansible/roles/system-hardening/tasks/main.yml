@@ -112,21 +112,48 @@
     backup: true
   vars:
     # Client-only chrony builds (no +NTP) reject `allow` directives.
-    chrony_allow_cidrs: >-
+    # Use a distinct name — assigning chrony_allow_cidrs to itself recurses.
+    chrony_allow_cidrs_effective: >-
       {{
         (chrony_allow_cidrs | default([]))
         if ('+NTP' in (chronyd_version.stdout | default('')))
         else []
       }}
+    # LDN-10: never list this host as its own fallback NTP server.
+    chrony_extra_servers_effective: >-
+      {{
+        (chrony_extra_servers | default([]))
+        | reject('equalto', ansible_host | default(''))
+        | reject('equalto', cluster_network_ip | default(''))
+        | list
+      }}
   notify: restart chronyd
   tags: [system-hardening, time-sync]
 
-- name: Prefer RTC kept in UTC
-  ansible.builtin.command: timedatectl set-local-rtc 0
-  register: timedatectl_local_rtc
+- name: Read whether the RTC is stored in local time
+  ansible.builtin.command:
+    argv: [timedatectl, show, -p, LocalRTC, --value]
+  register: timedatectl_local_rtc_state
   changed_when: false
-  failed_when: false
+  check_mode: false
   tags: [system-hardening, time-sync]
+
+- name: Prefer RTC kept in UTC
+  ansible.builtin.command:
+    argv: [timedatectl, set-local-rtc, "0"]
+  when: (timedatectl_local_rtc_state.stdout | default('')) | lower in ['yes', '1', 'true']
+  tags: [system-hardening, time-sync]
+
+- name: Restrict kernel pointer exposure (kptr_restrict=1)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/60-kptr-restrict.conf
+    mode: "0644"
+    content: |
+      # Ansible managed — BZ-11. 1 hides pointers from unprivileged readers;
+      # 2 also blocks privileged debugging (perf/bpf), so prefer 1 here.
+      kernel.kptr_restrict = 1
+  notify: Apply sysctl
+  tags: [system-hardening, sysctl, kptr]
 
 - name: Enable and start chronyd service
   ansible.builtin.systemd:

@@ -1,0 +1,95 @@
+---
+# OS-5: enable periodic fsck. Check interval was 0 / max mount -1, so the
+# rootfs never got a scheduled check after unclean USB/power events.
+- name: Resolve OpenStick root block device
+  ansible.builtin.command:
+    argv: [findmnt, -n, -o, SOURCE, /]
+  register: openstick_root_dev
+  changed_when: false
+  check_mode: false
+  tags: [openstick, openstick_storage, gitops]
+
+- name: Read current ext4 check policy on OpenStick root
+  ansible.builtin.command:
+    argv: [tune2fs, -l, "{{ openstick_root_dev.stdout }}"]
+  become: true
+  register: openstick_tune2fs
+  changed_when: false
+  check_mode: false
+  tags: [openstick, openstick_storage, gitops]
+
+- name: Enable periodic ext4 checks on the OpenStick root
+  ansible.builtin.command:
+    argv: [tune2fs, -c, "30", -i, 1m, "{{ openstick_root_dev.stdout }}"]
+  become: true
+  when: >-
+    ('Check interval:           0' in openstick_tune2fs.stdout)
+    or ('Maximum mount count:      -1' in openstick_tune2fs.stdout)
+  tags: [openstick, openstick_storage, gitops]
+
+# OS-7: early boot could not load regulatory.db via alternatives (dmesg
+# "Direct firmware load for regulatory.db failed"). Copy concrete files into
+# the path the msm8916 kernel looks at before alternatives resolve.
+- name: Ensure wireless regulatory.db is a real firmware file
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    remote_src: true
+    mode: "0644"
+  become: true
+  loop:
+    - {src: /lib/firmware/regulatory.db-debian, dest: /lib/firmware/regulatory.db}
+    - {src: /lib/firmware/regulatory.db.p7s-debian, dest: /lib/firmware/regulatory.db.p7s}
+  failed_when: false
+  tags: [openstick, openstick_wifi, gitops]
+
+- name: Set wireless regulatory domain (CH)
+  ansible.builtin.copy:
+    dest: /etc/default/crda
+    mode: "0644"
+    content: |
+      # Ansible managed (OS-7). Used by CRDA / iw when the country is unset.
+      REGDOMAIN=CH
+  become: true
+  tags: [openstick, openstick_wifi, gitops]
+
+# OS-9: migrated AdGuard/ZeroClaw leftovers. Keep the newest live yaml; drop
+# dated .bak copies older than 30 days after a size sanity check.
+- name: List aged AdGuard config backups
+  ansible.builtin.find:
+    paths:
+      - /opt/stack/adguardhome/conf
+      - /etc/containers/systemd
+    patterns:
+      - "*.bak"
+      - "*.bak-*"
+      - "AdGuardHome.yaml.bak.*"
+      - "AdGuardHome.yaml.pre-*"
+      - "adguardhome.container.bak"
+      - "adguardhome.container.stock"
+    age: 30d
+  register: openstick_adguard_bak
+  tags: [openstick, openstick_cleanup, gitops]
+
+- name: Remove aged AdGuard migration backups
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ openstick_adguard_bak.files | default([]) }}"
+  become: true
+  tags: [openstick, openstick_cleanup, gitops]
+
+- name: Remove dated setup.md backups in the admin home
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /home/{{ ansible_user }}/setup.md.bak-20261015
+    - /home/{{ ansible_user }}/setup.md.bak-20261027
+  become: true
+  failed_when: false
+  tags: [openstick, openstick_cleanup, gitops]
+
+# OS-6 write attribution (measured 2026-12-06): ~957MiB under /var/lib/containers,
+# ~340MiB /opt, journal bounded. Do not move AdGuard/Dozzle DBs onto tmpfs —
+# history loss for little eMMC gain. Prefer log bounds + less chatty services.

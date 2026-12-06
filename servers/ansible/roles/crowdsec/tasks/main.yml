@@ -47,7 +47,7 @@
 - name: Install CrowdSec
   ansible.builtin.dnf:
     name: crowdsec
-    state: present
+    state: latest
     update_cache: yes
   notify: restart crowdsec
   when: not crowdsec_ostree_booted.stat.exists
@@ -56,7 +56,7 @@
 - name: Install CrowdSec firewall bouncer
   ansible.builtin.dnf:
     name: crowdsec-firewall-bouncer-nftables
-    state: present
+    state: latest
     update_cache: yes
   notify: restart crowdsec-firewall-bouncer
   when: not crowdsec_ostree_booted.stat.exists

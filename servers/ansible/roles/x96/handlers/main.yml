@@ -48,3 +48,11 @@
     name: cloudflared.service
     state: restarted
     daemon_reload: true
+- name: Restart systemd-resolved
+  ansible.builtin.systemd:
+    name: systemd-resolved
+    state: restarted
+- name: Remount root ordered
+  ansible.builtin.command:
+    argv: [mount, -o, remount, data=ordered, /]
+  failed_when: false

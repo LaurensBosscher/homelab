@@ -11,6 +11,10 @@
   ansible.builtin.import_tasks: journal.yml
   tags: [openstick, openstick_logging, gitops]
 
+- name: OpenStick storage, regulatory firmware, bak cleanup
+  ansible.builtin.import_tasks: storage.yml
+  tags: [openstick, openstick_storage, openstick_wifi, openstick_cleanup, gitops]
+
 # Kept before the uplink reconfiguration: validates and reloads the running
 # daemon, then flushes handlers while the current SSH path is still usable.
 - name: Harden OpenStick SSH

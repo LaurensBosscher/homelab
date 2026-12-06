@@ -116,3 +116,25 @@
     - name: Reload systemd after removing the reboot units
       ansible.builtin.command: systemctl daemon-reload
       changed_when: security_reboot_timer_unit.stat.exists
+
+# LDN1-14: dnf metadata/package cache grows quietly on Alma agents.
+- name: Clean dnf cache (metadata + packages)
+  ansible.builtin.command:
+    argv: [dnf, clean, all]
+  register: dnf_clean_all
+  changed_when: "'files removed' in (dnf_clean_all.stdout | default(''))"
+  when: ansible_facts.pkg_mgr | default('') == 'dnf'
+  tags: [security, updates, dnf_clean]
+
+# LDN1-8: security-only is the daily policy. Full updates are explicit and
+# tagged so they stay off the GitOps path and can follow /boot cleanup.
+- name: Apply full (non-security-only) package updates
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+    update_cache: true
+  when:
+    - ansible_facts.pkg_mgr | default('') == 'dnf'
+    - full_system_updates | default(false) | bool
+  tags: [security, updates, full_updates]
+  notify: restart dnf-automatic
