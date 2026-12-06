@@ -76,6 +76,11 @@
     quadlets_config_src: "{{ playbook_dir }}/roles/openstick/templates/quadlet-config"
   tags: [openstick, openstick_quadlets, gitops]
 
+# Status LED (green=ok / red=degraded). Host units + every rootful container.
+- name: Configure OpenStick status LED
+  ansible.builtin.import_tasks: led.yml
+  tags: [openstick, openstick_led, gitops]
+
 - name: Authorize the X96 GitOps runner
   ansible.posix.authorized_key:
     user: "{{ ansible_user }}"
