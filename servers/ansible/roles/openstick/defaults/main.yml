@@ -4,13 +4,18 @@
 openstick_zram_enable: true
 openstick_earlyoom_enable: true
 
-# Bounded persistent journal on the USB stick. The flash endurance is unknown,
-# so these caps are the write budget: 64 MiB total, 8 MiB per file, one week.
-openstick_journal_system_max_use: 64M
-openstick_journal_system_max_file_size: 8M
-openstick_journal_system_max_files: 8
+# Volatile journal: the persistent one wrote ~1 GB/day to the eMMC (measured
+# 2026-12-08), on a flash chip that reports no wear. Logs live in /run (94 MiB
+# tmpfs) and are lost on reboot. These caps bound the RAM it may use.
+openstick_journal_runtime_max_use: 32M
+openstick_journal_runtime_max_file_size: 8M
+openstick_journal_runtime_max_files: 4
 openstick_journal_max_retention: 1week
-openstick_journal_sync_interval: 5m
+
+# Root has no fstab line: the kernel mounts it rw with relatime. noatime stops
+# reads from writing inode times; commit=60 batches ext4 journal commits, so up
+# to 60 s of data that was not fsync'd is lost on a power cut.
+openstick_root_mount_opts: defaults,noatime,commit=60
 
 openstick_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
 

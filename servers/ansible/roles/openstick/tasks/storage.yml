@@ -27,6 +27,26 @@
     or ('Maximum mount count:      -1' in openstick_tune2fs.stdout)
   tags: [openstick, openstick_storage, gitops]
 
+# The kernel mounts root from root=PARTUUID with relatime and there is no fstab
+# line, so systemd never applies mount options. Add one (no fsck: root is
+# already rw at boot) and remount live; see openstick_root_mount_opts.
+- name: Resolve OpenStick root PARTUUID
+  ansible.builtin.command:
+    argv: [findmnt, -n, -o, PARTUUID, /]
+  register: openstick_root_partuuid
+  changed_when: false
+  check_mode: false
+  tags: [openstick, openstick_storage, gitops]
+
+- name: Mount the OpenStick root with noatime and batched commits
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^\S+\s+/\s'
+    line: "PARTUUID={{ openstick_root_partuuid.stdout }}\t/\text4\t{{ openstick_root_mount_opts }}\t0 0"
+  become: true
+  notify: remount root
+  tags: [openstick, openstick_storage, gitops]
+
 # OS-7: early boot could not load regulatory.db via alternatives (dmesg
 # "Direct firmware load for regulatory.db failed"). Copy concrete files into
 # the path the msm8916 kernel looks at before alternatives resolve.

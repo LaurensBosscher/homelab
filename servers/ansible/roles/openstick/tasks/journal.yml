@@ -1,7 +1,6 @@
 ---
-# The stick's journal was volatile. Keep it across reboots, but inside a fixed
-# size/retention budget: the USB flash endurance is unknown, so the budget is
-# enforced rather than inferred from a wear estimate.
+# Volatile on purpose: a persistent journal wrote ~1 GB/day to the eMMC, whose
+# endurance is unknown. The drop-in caps the RAM journald uses in /run.
 - name: Ensure journald drop-in directory exists
   ansible.builtin.file:
     path: /etc/systemd/journald.conf.d
@@ -11,7 +10,7 @@
     mode: "0755"
   tags: [openstick, openstick_logging, gitops]
 
-- name: Install the bounded persistent journald drop-in
+- name: Install the bounded volatile journald drop-in
   ansible.builtin.template:
     src: journald.conf.j2
     dest: /etc/systemd/journald.conf.d/99-homelab-journal.conf
@@ -32,7 +31,7 @@
     set -o pipefail
     systemd-analyze cat-config systemd/journald.conf |
       awk -F= '
-        /^[[:space:]]*(Storage|SystemMaxUse|SystemMaxFileSize|SystemMaxFiles|MaxRetentionSec|SyncIntervalSec)[[:space:]]*=/ {
+        /^[[:space:]]*(Storage|RuntimeMaxUse|RuntimeMaxFileSize|RuntimeMaxFiles|MaxRetentionSec)[[:space:]]*=/ {
           key = $1
           gsub(/[[:space:]]/, "", key)
           value = $2
@@ -51,21 +50,18 @@
 - name: Assert the journald budget is effective
   ansible.builtin.assert:
     that:
-      - "'Storage=persistent' in openstick_journald_effective.stdout_lines"
+      - "'Storage=volatile' in openstick_journald_effective.stdout_lines"
       - >-
-        ("SystemMaxUse=" ~ openstick_journal_system_max_use)
+        ("RuntimeMaxUse=" ~ openstick_journal_runtime_max_use)
         in openstick_journald_effective.stdout_lines
       - >-
-        ("SystemMaxFileSize=" ~ openstick_journal_system_max_file_size)
+        ("RuntimeMaxFileSize=" ~ openstick_journal_runtime_max_file_size)
         in openstick_journald_effective.stdout_lines
       - >-
-        ("SystemMaxFiles=" ~ openstick_journal_system_max_files)
+        ("RuntimeMaxFiles=" ~ openstick_journal_runtime_max_files)
         in openstick_journald_effective.stdout_lines
       - >-
         ("MaxRetentionSec=" ~ openstick_journal_max_retention)
-        in openstick_journald_effective.stdout_lines
-      - >-
-        ("SyncIntervalSec=" ~ openstick_journal_sync_interval)
         in openstick_journald_effective.stdout_lines
     fail_msg: >-
       journald is not using the managed bounded drop-in. Effective settings:

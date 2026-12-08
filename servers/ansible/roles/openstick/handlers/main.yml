@@ -28,6 +28,13 @@
     name: systemd-journald
     state: restarted
 
+# The fstab line only takes effect at boot; remount root so noatime,commit=60
+# apply now. Same tolerance as the x96 role: a busy mount must not fail the run.
+- name: remount root
+  ansible.builtin.command:
+    argv: [mount, -o, remount, /]
+  failed_when: false
+
 # One unit loads both nftables files at boot; restarting it reapplies them
 # without flushing netavark's tables. On a first --check run the unit does not
 # exist yet, so check mode never tries to restart it.

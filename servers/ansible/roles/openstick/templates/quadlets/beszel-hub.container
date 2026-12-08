@@ -9,7 +9,7 @@ Volume=/opt/stack/beszel:/beszel_data
 Volume=/usr/local/libexec/homelab-busybox:/bin/busybox:ro
 
 HealthCmd=["/bin/busybox","wget","-q","-O","/dev/null","http://127.0.0.1:8090/"]
-HealthInterval=60s
+HealthInterval=5m
 HealthRetries=3
 HealthTimeout=10s
 HealthStartPeriod=60s
