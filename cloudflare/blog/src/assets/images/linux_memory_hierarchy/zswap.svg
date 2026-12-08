@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="300" viewBox="0 0 720 300" role="img" aria-label="8 GB of RAM with zswap: up to 20 percent of RAM caches compressed pages, the coldest pages are written back to a swap partition on disk" font-family="Geist, -apple-system, system-ui, 'SF Pro Text', Inter, 'Segoe UI', Roboto, 'Noto Sans', 'DejaVu Sans', Arial, sans-serif" font-size="12">
+  <defs>
+  <style type="text/css"><![CDATA[
+    /* Self-contained: <img> SVGs do not inherit page CSS variables. */
+    svg {
+      --fg: #282728;
+      --muted: #6b7280;
+      --surface: #f3f4f6;
+      --border: #d1d5db;
+      --accent: #006cac;
+      --c3: #7eb0d4;
+    }
+    @media (prefers-color-scheme: dark) {
+      svg {
+        --fg: #eaedf3;
+        --muted: #afb9ca;
+        --surface: #2a3148;
+        --border: #ab4b08;
+        --accent: #ff6b01;
+        --c3: #ffb87a;
+      }
+      text, tspan {
+        filter: drop-shadow(0 0 0.45px rgba(255, 255, 255, 0.55));
+      }
+    }
+  ]]></style>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="var(--muted)"/>
+    </marker>
+  </defs>
+
+  <text x="40" y="24" fill="var(--fg)" font-size="14" font-weight="600">zswap: a compressed RAM cache in front of disk swap</text>
+  <text x="40" y="42" fill="var(--muted)" font-size="11">8 GB RAM, max_pool_percent = 20 (kernel default), 16 GB swap partition on NVMe</text>
+
+  <text x="40" y="70" fill="var(--muted)" font-size="11">RAM (8 GB)</text>
+  <rect x="40" y="78" width="512" height="56" rx="6" fill="var(--surface)" stroke="var(--border)"/>
+  <text x="296" y="102" text-anchor="middle" fill="var(--fg)" font-size="12">Uncompressed memory ≥ 6.4 GB</text>
+  <text x="296" y="120" text-anchor="middle" fill="var(--muted)" font-size="11">kernel, desktop, browser, the app you are using</text>
+  <rect x="552" y="78" width="128" height="56" rx="6" fill="var(--c3)" fill-opacity="0.35" stroke="var(--accent)"/>
+  <text x="616" y="102" text-anchor="middle" fill="var(--fg)" font-size="12">zswap pool</text>
+  <text x="616" y="120" text-anchor="middle" fill="var(--muted)" font-size="11">≤ 1.6 GB</text>
+
+  <line x1="616" y1="136" x2="616" y2="196" stroke="var(--muted)" marker-end="url(#arr)"/>
+  <text x="608" y="162" text-anchor="end" fill="var(--muted)" font-size="10">holds ≈ 4–5 GB of pages at ~3:1. When full:</text>
+  <text x="608" y="176" text-anchor="end" fill="var(--muted)" font-size="10">coldest pages are written back to disk</text>
+
+  <text x="40" y="192" fill="var(--muted)" font-size="11">Disk</text>
+  <rect x="40" y="200" width="640" height="44" rx="6" fill="var(--surface)" stroke="var(--border)"/>
+  <text x="360" y="220" text-anchor="middle" fill="var(--fg)" font-size="12">Swap partition / swap file (16 GB, uncompressed)</text>
+  <text x="360" y="236" text-anchor="middle" fill="var(--muted)" font-size="11">slowest tier: a page fault here waits for disk I/O</text>
+
+  <text x="40" y="276" fill="var(--muted)" font-size="10">Recently swapped pages stay in the fast compressed pool; only the coldest pages pay the disk penalty.</text>
+</svg>
