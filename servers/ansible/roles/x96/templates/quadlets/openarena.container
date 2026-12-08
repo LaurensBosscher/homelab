@@ -5,6 +5,7 @@ Image=localhost/x96/openarena:13
 Network=games.network
 PublishPort=27960:27960/udp
 Volume=/var/lib/openarena:/var/games/openarena-server:U
+Volume=/etc/quadlets/openarena/server.cfg:/etc/openarena-server/server.cfg:ro
 Exec=+set dedicated 2 +set sv_hostname "{{ x96_game_server_name }}"
 UserNS=auto
 DropCapability=all
