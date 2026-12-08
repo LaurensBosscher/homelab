@@ -15,7 +15,7 @@ Volume=/etc/quadlets/adguardhome/dhcpcd.conf:/etc/dhcpcd.conf:ro
 # glibc-linked, fails to exec here, and the health check then kills AdGuard.
 
 HealthCmd=["/bin/busybox","wget","-q","-O","/dev/null","http://127.0.0.1:3000/"]
-HealthInterval=60s
+HealthInterval=5m
 HealthRetries=3
 HealthTimeout=10s
 HealthStartPeriod=60s

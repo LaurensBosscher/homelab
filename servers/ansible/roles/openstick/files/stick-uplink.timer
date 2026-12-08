@@ -1,9 +1,9 @@
 [Unit]
-Description=Reconcile the USB uplink every 10 seconds
+Description=Reconcile the USB uplink every 30 seconds
 
 [Timer]
 OnBootSec=15s
-OnUnitActiveSec=10s
+OnUnitActiveSec=30s
 AccuracySec=1s
 
 [Install]

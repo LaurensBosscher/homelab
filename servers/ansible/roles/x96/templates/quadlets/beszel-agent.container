@@ -9,7 +9,7 @@ Volume=/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
 Environment=PORT=45876
 Environment="KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPTG+n6+kgv56HGaefE8EOlMdFBP2DioQBqYlctVC071"
 HealthCmd=["/bin/busybox","nc","-w3","127.0.0.1","45876"]
-HealthInterval=60s
+HealthInterval=5m
 HealthRetries=3
 HealthTimeout=10s
 HealthStartPeriod=60s

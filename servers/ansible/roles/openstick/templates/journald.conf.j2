@@ -1,13 +1,12 @@
 # Managed by Ansible (roles/openstick).
 #
-# USB flash endurance is unreported (life_time=0x00 means unknown), so this is
-# a fixed, bounded write budget rather than a wear claim: at most 64 MiB of
-# journal on disk, 8 MiB per file, one week of retention. Drop-ins are read
-# after the main file and the last value of a key wins.
+# Volatile on purpose: a persistent journal wrote ~1 GB/day to the USB stick's
+# eMMC (measured 2026-12-08) and the flash reports no wear level, so logs live
+# in /run (tmpfs) and are lost on reboot. These caps bound the RAM it may use.
+# Drop-ins are read after the main file and the last value of a key wins.
 [Journal]
-Storage=persistent
-SystemMaxUse={{ openstick_journal_system_max_use }}
-SystemMaxFileSize={{ openstick_journal_system_max_file_size }}
-SystemMaxFiles={{ openstick_journal_system_max_files }}
+Storage=volatile
+RuntimeMaxUse={{ openstick_journal_runtime_max_use }}
+RuntimeMaxFileSize={{ openstick_journal_runtime_max_file_size }}
+RuntimeMaxFiles={{ openstick_journal_runtime_max_files }}
 MaxRetentionSec={{ openstick_journal_max_retention }}
-SyncIntervalSec={{ openstick_journal_sync_interval }}

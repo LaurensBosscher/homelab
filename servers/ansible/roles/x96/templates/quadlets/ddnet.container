@@ -14,7 +14,7 @@ ReadOnly=true
 Sysctl=net.ipv6.conf.all.disable_ipv6=1
 Sysctl=net.ipv6.conf.default.disable_ipv6=1
 HealthCmd=["/bin/bash","-lc","grep -qi ':206F ' /proc/net/udp"]
-HealthInterval=60s
+HealthInterval=5m
 HealthRetries=3
 HealthTimeout=10s
 HealthStartPeriod=60s

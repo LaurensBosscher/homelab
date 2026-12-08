@@ -18,7 +18,7 @@ PublishPort={{ x96_ip }}:42617:42617
 Exec=--config-dir /zeroclaw-data daemon
 
 HealthCmd=curl -sf http://127.0.0.1:42617/health
-HealthInterval=60s
+HealthInterval=5m
 HealthRetries=2
 HealthStartPeriod=90s
 HealthOnFailure=kill

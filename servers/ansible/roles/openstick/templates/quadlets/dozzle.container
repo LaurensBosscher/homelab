@@ -13,7 +13,7 @@ Environment=DOZZLE_ENABLE_ACTIONS=false
 Environment=DOZZLE_ENABLE_SHELL=false
 
 HealthCmd=["/dozzle","healthcheck"]
-HealthInterval=60s
+HealthInterval=5m
 HealthRetries=3
 HealthTimeout=10s
 HealthStartPeriod=60s
