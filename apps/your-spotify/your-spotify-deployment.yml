@@ -193,7 +193,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mongo
-          image: "mongo:9.0.8"
+          image: "mongo:9.0.9"
           securityContext:
             runAsUser: 999
             runAsGroup: 999
