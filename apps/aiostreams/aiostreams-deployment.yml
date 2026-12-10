@@ -34,7 +34,7 @@ spec:
                 - bazzite
       containers:
       - name: aiostreams
-        image: ghcr.io/viren070/aiostreams:v2.38.1
+        image: ghcr.io/viren070/aiostreams:v2.39.0
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
