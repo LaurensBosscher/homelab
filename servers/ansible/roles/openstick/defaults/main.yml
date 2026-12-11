@@ -25,11 +25,13 @@ openstick_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
 openstick_dozzle_users_file: ""
 
 # Pre-DNAT sources allowed to reach Dozzle's published port: the stick's own
-# connector, X96 (second connector and monitoring), Bazzite's LAN path and its
-# USB recovery path. Other LAN clients use the Cloudflare hostname, where
-# Access is in front of Dozzle's own login.
+# connector, X96 (second connector and monitoring), Bazzite's LAN path, its
+# USB recovery path, and stick-local monitoring containers on podman0 (Gatus
+# probes 10.88.0.1:8888/healthcheck pre-DNAT). Other LAN clients use the
+# Cloudflare hostname, where Access is in front of Dozzle's own login.
 openstick_dozzle_allowed_sources:
   - 192.168.1.174
   - 192.168.1.116
   - 192.168.1.104
   - 192.168.5.0/24
+  - 10.88.0.0/16
