@@ -1,5 +1,5 @@
 [Container]
-Image=docker.io/amir20/dozzle:v11.6.1
+Image=docker.io/amir20/dozzle:v11.6.2
 PublishPort=8888:8080
 Volume=/run/podman/podman.sock:/var/run/docker.sock:ro
 # Native login. The users file is host-only and lives in /data; the role fails
