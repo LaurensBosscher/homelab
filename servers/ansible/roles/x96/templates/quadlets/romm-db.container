@@ -4,7 +4,7 @@ Description=RomM database
 RequiresMountsFor=/var/lib/romm/db
 
 [Container]
-Image=docker.io/library/mariadb:11.8
+Image=docker.io/library/mariadb:13.1
 ContainerName=romm-db
 EnvironmentFile=/etc/quadlets/romm/romm.env
 Environment=MARIADB_DATABASE=romm
