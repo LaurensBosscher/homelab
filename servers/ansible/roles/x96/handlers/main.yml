@@ -49,7 +49,7 @@
   ansible.builtin.systemd:
     name: systemd-resolved
     state: restarted
-- name: Remount root ordered
+- name: Remount root writeback
   ansible.builtin.command:
-    argv: [mount, -o, remount, data=ordered, /]
+    argv: [mount, -o, remount, data=writeback, /]
   failed_when: false
