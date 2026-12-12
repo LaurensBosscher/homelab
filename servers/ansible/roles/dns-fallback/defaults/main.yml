@@ -1,0 +1,9 @@
+---
+# Opt-in: only hosts that set dns_fallback_enable (bazzite) get static DNS.
+# Prevents DHCP from pointing the k3s control plane solely at OpenStick AdGuard.
+dns_fallback_enable: false
+dns_fallback_device: "{{ firewall_lan_interface | default('enp2s0') }}"
+dns_fallback_servers:
+  - 1.1.1.1
+  - 8.8.8.8
+dns_fallback_ignore_auto_dns: true

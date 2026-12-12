@@ -1,0 +1,9 @@
+---
+# The unit is a RemainAfterExit oneshot: "started" never re-runs the script on
+# hosts where it is already active, so changes to it need an explicit restart.
+- name: Restart network interface optimizations
+  ansible.builtin.systemd:
+    name: network-interface-optimizations
+    state: restarted
+    daemon_reload: true
+  become: true

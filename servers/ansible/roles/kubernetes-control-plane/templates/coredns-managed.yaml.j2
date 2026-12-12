@@ -1,8 +1,10 @@
-# K3s stages its packaged CoreDNS manifest to
-# /var/lib/rancher/k3s/server/manifests/coredns.yaml on every start. That file
-# is a raw AddOn in this k3s release, not a Helm chart, so a HelmChartConfig
-# never reaches the Deployment. The companion coredns.yaml.skip file keeps the
-# staged manifest out of the AddOn loop and this manifest owns CoreDNS instead.
+# K3s still writes its packaged CoreDNS manifest to
+# /var/lib/rancher/k3s/server/manifests/coredns.yaml on every start, but the
+# k3s config disables the packaged coredns addon (disable: [... coredns]), so
+# that staged file is not applied and this manifest owns CoreDNS instead. The
+# leftover coredns.yaml.skip file is inert. Without the disable entry k3s
+# re-applies coredns.yaml and its immutable kube-dns Service collides with the
+# one below ("clusterIP 10.43.0.10 already allocated").
 #
 # Keep this in sync with the coredns.yaml staged by the k3s version in use
 # (currently v1.36.2). The image and Corefile are copied from that manifest.

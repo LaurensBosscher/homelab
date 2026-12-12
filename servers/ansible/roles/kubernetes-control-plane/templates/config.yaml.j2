@@ -33,7 +33,10 @@ tls-san:
 # Disable bundled components (use the managed Prometheus stack for metrics-server)
 # servicelb (Klipper LB) is unused: all Services are ClusterIP behind
 # Cloudflare Tunnels (no type: LoadBalancer anywhere in the repo).
-disable: [traefik, metrics-server, servicelb]
+# coredns: coredns-managed.yaml is the sole CoreDNS owner. Leaving the
+# packaged addon enabled makes k3s re-create the immutable kube-dns Service
+# and fail with "clusterIP 10.43.0.10 already allocated" on every reconcile.
+disable: [traefik, metrics-server, servicelb, coredns]
 
 # Enable secret encryption at rest
 secrets-encryption: true

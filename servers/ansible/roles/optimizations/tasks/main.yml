@@ -25,11 +25,13 @@
   when: total_mem_gb | int >= k8s_low_mem_threshold_gb | int
   tags: [optimizations]
 
-# With zswap + disk swap on SSD/NVMe-class storage, anon vs file reclaim
-# cost is similar — keep equality (100). On clearly spinning disks, lower.
+# Low-memory nodes (K3S agents, 4.8 GB): zswap + disk swap. Swappiness 100
+# causes aggressive anon reclaim into the 2.5 GB swapfile under pod
+# pressure, hurting latency. 60 keeps hot anon pages in RAM while still
+# allowing spill. High-memory nodes keep equality (100).
 - name: Set vm parameters for low-memory systems (< 12 GB)
   ansible.builtin.set_fact:
-    vm_swappiness: "100"
+    vm_swappiness: "60"
     vm_dirty_ratio: "10"
     vm_dirty_background_ratio: "3"
     vm_page_cluster: "1"
