@@ -5,7 +5,7 @@
 [Container]
 Image=localhost/x96/transmission:13
 Network=host
-Volume=/var/lib/transmission:/data:U
+Volume=/srv/ssd/transmission:/data:U
 # Copied over /data/config/settings.json at every start: the repo owns the
 # settings, and changes made in the web UI last until the next restart.
 Volume=/etc/quadlets/transmission/settings.json:/etc/transmission/settings.json:ro

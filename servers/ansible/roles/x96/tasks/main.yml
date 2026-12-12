@@ -14,6 +14,8 @@
       - busybox
       - chrony
       - restic
+      # Optional desktop stack. Kept installed when the GUI is off: idle
+      # binaries draw no power, and re-enabling only needs a tag run.
       - labwc
       - waybar
       - foot
@@ -77,20 +79,12 @@
   tags: [x96_base]
 
 # --- network -----------------------------------------------------------------
-# Static eth0: the X96 is the LAN's DHCP server (AdGuard Home) and cannot lease
-# its own address. Same address as before, so reactivating keeps SSH sessions.
-- name: Configure static eth0
-  community.general.nmcli:
-    conn_name: "{{ x96_nm_connection }}"
-    ifname: eth0
-    type: ethernet
-    method4: manual
-    ip4: "{{ x96_ip }}/24"
-    gw4: "{{ x96_gateway }}"
-    dns4: "{{ x96_dns }}"
-    dns4_ignore_auto: true
-    state: present
-  notify: Reactivate eth0
+# One active-backup bond0 for the LAN address: USB Gigabit eth1 primary, onboard
+# eth0 backup, so the single uplink cable can move between them. The transaction
+# snapshots NetworkManager and AdGuard and rolls back on failure; see
+# tasks/network.yml. Deliberately not tagged gitops.
+- name: Configure active-backup LAN bond0
+  ansible.builtin.import_tasks: network.yml
   tags: [x96_network]
 
 # --- memory / tuning ---------------------------------------------------------
@@ -207,6 +201,18 @@
   failed_when: false  # unit may be absent after package changes
   tags: [x96_tuning]
 
+- name: Mount the X96 library and move Transmission to the SSD
+  ansible.builtin.import_tasks: storage.yml
+  tags: [x96_disks]
+
+- name: Serve the private NAS and handheld ROM library
+  ansible.builtin.import_tasks: shares.yml
+  tags: [x96_shares]
+
+- name: Configure RomM
+  ansible.builtin.import_tasks: romm.yml
+  tags: [x96_romm]
+
 # --- firewall / time ---------------------------------------------------------
 - name: Install nftables ruleset
   ansible.builtin.template:
@@ -268,51 +274,15 @@
   tags: [x96_vfd]
 
 # --- desktop -----------------------------------------------------------------
-- name: Configure greetd autologin
-  ansible.builtin.template:
-    src: greetd.toml.j2
-    dest: /etc/greetd/config.toml
-    mode: "0644"
-  notify: Restart greetd
+# Both the GUI and the HDMI output are optional and default to off (headless).
+# Override per run with -e x96_gui_enabled=true and/or -e x96_hdmi_enabled=true.
+# SSH, the VFD daemon, the GPU and USB are deliberately unaffected.
+- name: Configure the desktop
+  ansible.builtin.include_tasks: desktop.yml
   tags: [x96_desktop]
 
-- name: Create labwc config dir
-  ansible.builtin.file:
-    path: "/home/{{ x96_user }}/.config/labwc"
-    state: directory
-    owner: "{{ x96_user }}"
-    group: "{{ x96_user }}"
-    mode: "0755"
-  tags: [x96_desktop]
-
-- name: Start waybar with labwc
-  ansible.builtin.copy:
-    src: labwc-autostart
-    dest: "/home/{{ x96_user }}/.config/labwc/autostart"
-    owner: "{{ x96_user }}"
-    group: "{{ x96_user }}"
-    mode: "0644"
-  tags: [x96_desktop]
-
-- name: Allow greeter on the GPU
-  ansible.builtin.user:
-    name: "{{ x96_user }}"
-    groups: [video, render, input]
-    append: true
-  tags: [x96_desktop]
-
-- name: Boot to graphical target
-  ansible.builtin.file:
-    src: /usr/lib/systemd/system/graphical.target
-    dest: /etc/systemd/system/default.target
-    state: link
-  tags: [x96_desktop]
-
-- name: Enable greetd
-  ansible.builtin.systemd:
-    name: greetd
-    enabled: true
-    state: started
+- name: Configure the HDMI output
+  ansible.builtin.include_tasks: desktop-hdmi.yml
   tags: [x96_desktop]
 
 # --- containers --------------------------------------------------------------

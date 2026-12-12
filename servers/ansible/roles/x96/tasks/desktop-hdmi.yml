@@ -1,0 +1,35 @@
+---
+# HDMI is disabled at the DRM connector level, not by removing the GPU driver.
+# `video=HDMI-A-1:d` makes the meson DRM/KMS driver leave the HDMI encoder and
+# PHY unconfigured at boot, while the Mali GPU, USB controllers, SSH and the VFD
+# stay available. Re-enable with:
+#
+#   ansible-playbook x96.yml --tags x96_desktop -e x96_hdmi_enabled=true
+#
+# /boot/uEnv.txt is the active u-boot environment on this image: its APPEND
+# line matches /proc/cmdline. The extlinux file is only a stale backup and is
+# not used. The connector is restored to x96_hdmi_mode (default 1920x1080@60e,
+# the mode the box booted with before this change). A reboot is required for the
+# kernel argument to take effect.
+
+- name: Read the boot environment
+  ansible.builtin.slurp:
+    src: /boot/uEnv.txt
+  register: x96_desktop_uenv
+  tags: [x96_desktop]
+
+- name: Set the HDMI connector state on the kernel command line
+  ansible.builtin.replace:
+    path: /boot/uEnv.txt
+    regexp: 'video=HDMI-A-1:[^ \n]+'
+    replace: "video=HDMI-A-1:{{ (x96_hdmi_mode | default('1920x1080@60e')) if (x96_hdmi_enabled | default(false) | bool) else 'd' }}"
+  when: "'video=HDMI-A-1' in (x96_desktop_uenv.content | b64decode)"
+  tags: [x96_desktop]
+
+- name: Add the HDMI connector state to the kernel command line
+  ansible.builtin.replace:
+    path: /boot/uEnv.txt
+    regexp: '^(APPEND=.*)$'
+    replace: "\\1 video=HDMI-A-1:{{ (x96_hdmi_mode | default('1920x1080@60e')) if (x96_hdmi_enabled | default(false) | bool) else 'd' }}"
+  when: "'video=HDMI-A-1' not in (x96_desktop_uenv.content | b64decode)"
+  tags: [x96_desktop]

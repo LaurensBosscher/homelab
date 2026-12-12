@@ -1,0 +1,48 @@
+---
+# LAN-only SMB (NAS and ROM library) and NFSv4 (ROM library for handhelds).
+# Samba passwords are not in the repo: set them once on the box with
+# `smbpasswd -a {{ x96_user }}`.
+
+- name: Install Samba and the NFS server
+  ansible.builtin.apt:
+    name: [samba, nfs-kernel-server]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [x96_shares]
+
+- name: Configure Samba
+  ansible.builtin.copy:
+    src: smb.conf
+    dest: /etc/samba/smb.conf
+    mode: "0644"
+    validate: testparm -s %s
+  register: x96_smb_conf
+  tags: [x96_shares]
+
+- name: Create the NFS drop-in directory
+  ansible.builtin.file:
+    path: /etc/nfs.conf.d
+    state: directory
+    mode: "0755"
+  tags: [x96_shares]
+
+- name: Configure NFSv4-only exports
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - {src: nfs-v4only.conf, dest: /etc/nfs.conf.d/x96-v4only.conf}
+    - {src: exports, dest: /etc/exports}
+  register: x96_nfs_conf
+  tags: [x96_shares]
+
+- name: Enable Samba and NFS, restarting them when their config changed
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: "{{ 'restarted' if (x96_smb_conf.changed or x96_nfs_conf.changed) else 'started' }}"
+    daemon_reload: true
+  loop: [smbd.service, nfs-server.service]
+  tags: [x96_shares]

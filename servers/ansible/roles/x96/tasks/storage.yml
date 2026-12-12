@@ -1,0 +1,62 @@
+---
+# Removable disks. USB devices may be absent at boot: every mount is `nofail`, and
+# every task that writes under a mount checks that it is mounted first, so nothing
+# lands on the eMMC underneath.
+
+- name: Create mount points
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ (x96_disks | map(attribute='path') | list) + [x96_rom_overlay.path] }}"
+  tags: [x96_disks]
+
+# A missing USB disk must not abort the rest of the play. The units that need a
+# mount fail on their own and start again once it appears.
+- name: Mount the SSD and the two NTFS drives
+  ansible.posix.mount:
+    path: "{{ item.path }}"
+    src: "UUID={{ item.uuid }}"
+    fstype: "{{ item.fstype }}"
+    opts: "{{ item.opts }}"
+    state: mounted
+  loop: "{{ x96_disks }}"
+  loop_control:
+    label: "{{ item.path }}"
+  ignore_errors: true
+  tags: [x96_disks]
+
+- name: Merge both ROM folders read-only (first lower directory wins)
+  ansible.posix.mount:
+    path: "{{ x96_rom_overlay.path }}"
+    src: overlay
+    fstype: overlay
+    opts: "{{ x96_rom_overlay.opts }}"
+    state: mounted
+  ignore_errors: true
+  tags: [x96_disks]
+
+- name: Create the NAS share directory on the SSD
+  ansible.builtin.shell: |
+    set -euo pipefail
+    mountpoint -q /srv/ssd
+    install -d -o {{ x96_user }} -g {{ x96_user }} -m 0755 /srv/ssd/share
+  args:
+    executable: /bin/bash
+  changed_when: false
+  tags: [x96_disks]
+
+# One-time move of Transmission's state and the seeded ISOs off the eMMC. The
+# original stays in /var/lib/transmission until you delete it.
+- name: Copy Transmission state and downloads to the SSD (once)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    mountpoint -q /srv/ssd
+    systemctl stop transmission.service 2>/dev/null || true
+    install -d -m 0755 /srv/ssd/transmission
+    rsync -a /var/lib/transmission/ /srv/ssd/transmission/
+    touch /srv/ssd/transmission/.migrated
+  args:
+    executable: /bin/bash
+    creates: /srv/ssd/transmission/.migrated
+  tags: [x96_disks]

@@ -1,0 +1,137 @@
+---
+# Active-backup LAN bond: USB Gigabit eth1 primary, onboard eth0 backup, bond0
+# carrying the existing MAC and static address. The transaction runs in a
+# detached systemd unit because enslaving eth0 drops this SSH session; the
+# script snapshots NetworkManager and AdGuard, verifies the new path and rolls
+# back by itself when anything fails. Never tagged gitops: the hourly runner
+# must not reconfigure the uplink.
+- name: Validate x96 bond0 settings
+  ansible.builtin.assert:
+    that:
+      - x96_bond_name is match('^[a-zA-Z0-9_.-]+$')
+      - x96_bond_primary is match('^[a-zA-Z0-9_.-]+$')
+      - x96_bond_backup is match('^[a-zA-Z0-9_.-]+$')
+      - x96_bond_mac is match('^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')
+      - x96_bond_primary != x96_bond_backup
+    fail_msg: "x96 bond0 variables are invalid; see defaults/main.yml."
+    quiet: true
+  tags: [x96_network]
+
+- name: Create x96 network state directory
+  ansible.builtin.file:
+    path: /var/lib/x96-network
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [x96_network]
+
+- name: Install x96 bond0 transaction script
+  ansible.builtin.copy:
+    src: network/x96-network-bond
+    dest: /usr/local/sbin/x96-network-bond
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [x96_network]
+
+- name: Move the x96 LAN address onto bond0
+  when: not ansible_check_mode
+  tags: [x96_network]
+  block:
+    - name: Remove the previous x96 network transaction result
+      ansible.builtin.file:
+        path: /var/lib/x96-network/result.json
+        state: absent
+
+    # --on-active gives systemd-run time to return before eth0 leaves its
+    # standalone profile, so Ansible is not left waiting on a dying SSH channel.
+    - name: Schedule the x96 bond0 transaction
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/systemd-run
+          - --quiet
+          - --collect
+          - --on-active=2
+          - --unit=x96-network-transaction
+          - --property=Type=oneshot
+          - --property=TimeoutStartSec=600
+          - --property=TimeoutStopSec=60
+          - /usr/local/sbin/x96-network-bond
+          - apply
+          - --bond
+          - "{{ x96_bond_name }}"
+          - --mac
+          - "{{ x96_bond_mac }}"
+          - --primary
+          - "{{ x96_bond_primary }}"
+          - --backup
+          - "{{ x96_bond_backup }}"
+          - --ip
+          - "{{ x96_ip }}"
+          - --lan-cidr
+          - "{{ x96_lan_cidr }}"
+          - --gateway
+          - "{{ x96_gateway }}"
+          - --dns
+          - "{{ x96_dns | join(' ') }}"
+      register: x96_network_schedule
+      changed_when: false
+      failed_when: false
+      ignore_unreachable: true
+
+    - name: Wait for the X96 SSH path after the bond transition
+      ansible.builtin.wait_for_connection:
+        delay: 15
+        sleep: 3
+        timeout: 300
+      failed_when: false
+
+    - name: Wait for the x96 network transaction to write its result
+      ansible.builtin.wait_for:
+        path: /var/lib/x96-network/result.json
+        timeout: 300
+      failed_when: false
+      ignore_unreachable: true
+
+    - name: Read the x96 network transaction result
+      ansible.builtin.slurp:
+        src: /var/lib/x96-network/result.json
+      register: x96_network_result_raw
+      failed_when: false
+      ignore_unreachable: true
+
+    - name: Parse the x96 network transaction result
+      ansible.builtin.set_fact:
+        x96_network_result: >-
+          {{ (x96_network_result_raw.content | b64decode | from_json)
+             if (x96_network_result_raw is defined and
+                 x96_network_result_raw.content is defined)
+             else {'state': 'missing', 'changed': false,
+                   'message': 'no result file; the transaction did not start',
+                   'active_slave': ''} }}
+
+    - name: Read the x96 network transaction log when it did not succeed
+      ansible.builtin.command:
+        cmd: tail -n 60 /var/lib/x96-network/network.log
+      register: x96_network_log
+      changed_when: false
+      failed_when: false
+      when: x96_network_result.state not in ['success', 'already']
+
+    - name: Fail when the x96 bond0 transaction did not succeed
+      ansible.builtin.fail:
+        msg: |
+          x96 bond0 transaction: {{ x96_network_result.state }}: {{ x96_network_result.message }}
+          Previous NetworkManager and AdGuard configuration was restored when possible.
+          schedule: {{ x96_network_schedule.stderr | default('') }}
+          log:
+          {{ x96_network_log.stdout | default('(no log)') }}
+      when: x96_network_result.state not in ['success', 'already']
+
+    - name: Report x96 bond0 reconciliation
+      ansible.builtin.debug:
+        msg: >-
+          bond0 {{ x96_network_result.state }}: {{ x96_network_result.message }}
+          (active slave: {{ x96_network_result.active_slave | default('none') }})
+      changed_when: x96_network_result.changed | bool

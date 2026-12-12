@@ -1,0 +1,3 @@
+# Managed by Ansible (roles/x96). Read-only ROM library for LAN handhelds.
+# fsid=0 makes this the NFSv4 root: clients mount x96:/ .
+/srv/media/library 192.168.1.0/24(ro,fsid=0,sync,no_subtree_check,all_squash,anonuid=65534,anongid=65534)
