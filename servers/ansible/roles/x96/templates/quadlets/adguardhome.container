@@ -2,14 +2,15 @@
 # AdGuard Home Next-Gen (github.com/LaurensBosscher/AdGuardHome-Next-Gen), built
 # by its "Next-Gen Docker" workflow. The fork only tags sha-*/master, so the
 # image is pinned by digest; Renovate opens a PR when master's digest moves.
-# LAN DNS on {{ x96_ip }}:53 and the LAN's DHCP server on eth0 (host network).
+# LAN DNS on {{ x96_ip }}:53 and the LAN's DHCP server on bond0 (host network).
 Image=ghcr.io/laurensbosscher/adguardhome-next-gen:master@sha256:eecd151fc0704227219f76b7769bdc3a52e57a0d127c45e6a4d567f08b84c556
 Network=host
 AddCapability=NET_RAW
 AddCapability=NET_ADMIN
 Volume=/var/lib/adguardhome/work:/opt/adguardhome/work
 Volume=/var/lib/adguardhome/conf:/opt/adguardhome/conf
-# AdGuard's DHCP check only understands dhcpcd/ifupdown; this tells it eth0 is static.
+# AdGuard's DHCP check only understands dhcpcd/ifupdown; this tells it bond0 is
+# static, with the eth0 block retained for rollback and for GitOps ordering.
 Volume=/etc/quadlets/adguardhome/dhcpcd.conf:/etc/dhcpcd.conf:ro
 # The image is Alpine with its own busybox. Do not mount the host's: Debian's is
 # glibc-linked, fails to exec here, and the health check then kills AdGuard.

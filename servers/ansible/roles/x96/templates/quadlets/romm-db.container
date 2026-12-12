@@ -1,0 +1,26 @@
+# MariaDB for RomM. Published on 127.0.0.1:3307 only; never on the LAN.
+[Unit]
+Description=RomM database
+RequiresMountsFor=/var/lib/romm/db
+
+[Container]
+Image=docker.io/library/mariadb:11.8
+ContainerName=romm-db
+EnvironmentFile=/etc/quadlets/romm/romm.env
+Environment=MARIADB_DATABASE=romm
+Environment=MARIADB_USER=romm-user
+Volume=/var/lib/romm/db:/var/lib/mysql
+PublishPort=127.0.0.1:3307:3306
+NoNewPrivileges=true
+HealthCmd=healthcheck.sh --connect --innodb_initialized
+HealthInterval=10s
+HealthRetries=5
+HealthTimeout=5s
+HealthStartPeriod=30s
+
+[Service]
+Restart=always
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,622 @@
+#!/bin/bash
+# Managed by Ansible (roles/x96/files/network/x96-network-bond).
+#
+# Move the X96's LAN address onto an active-backup bond0:
+#   * eth1 (USB 3 Gigabit) is the primary link,
+#   * eth0 (onboard 100M) is the backup,
+#   * bond0 keeps the existing eth0 MAC and the static LAN address.
+# One cable is enough: the bond comes up on whichever port has carrier, and the
+# cable can be moved between the ports without touching the configuration.
+#
+# Re-activating eth0 as a bond port drops the SSH session that runs this script,
+# so the role starts it in a detached systemd unit.  Everything is snapshotted
+# first; when the new path or AdGuard does not verify, the NetworkManager
+# profiles and AdGuard config are restored and the old eth0 profile is brought
+# back.  No reboot and no traffic on a second cable are required.
+#
+# Usage: x96-network-bond apply|check --bond ... --mac ... --primary ... ...
+# "check" exits 0 when the running state is already converged, 1 when it is not.
+
+set -Eeuo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+umask 077
+
+STATE_DIR=/var/lib/x96-network
+RESULT=$STATE_DIR/result.json
+LOG=$STATE_DIR/network.log
+LOCK=$STATE_DIR/lock
+NM_DIR=/etc/NetworkManager/system-connections
+ADGUARD_CONF=/var/lib/adguardhome/conf/AdGuardHome.yaml
+ADGUARD_UNIT=adguardhome.service
+DHCPCD_CONF=/etc/quadlets/adguardhome/dhcpcd.conf
+BACKUP_RETAIN=10
+
+MODE=apply
+BOND=bond0
+MAC=90:0e:b3:d5:d7:b5
+PRIMARY=eth1
+BACKUP=eth0
+IP=192.168.1.116
+LAN_CIDR=192.168.1.0/24
+GATEWAY=192.168.1.1
+DNS="1.1.1.1 9.9.9.9"
+
+BACKUP_DIR=
+LEGACY_ETH0_NAME=
+LEGACY_ETH1_NAME=
+ADGUARD_PRESENT=0
+DHCPCD_PRESENT=0
+ADGUARD_WAS_ACTIVE=inactive
+ACTIVE_SLAVE=
+IN_ROLLBACK=0
+
+usage() {
+  cat <<'EOF'
+Usage: x96-network-bond apply|check [options]
+
+  --bond NAME        bond interface/connection name (bond0)
+  --mac MAC          MAC address bond0 must keep
+  --primary IFACE    preferred port (eth1, USB Gigabit)
+  --backup IFACE     backup port (eth0, onboard)
+  --ip ADDR          static IPv4 address (192.168.1.116)
+  --lan-cidr CIDR    LAN subnet, its prefix length is used (192.168.1.0/24)
+  --gateway ADDR     default gateway
+  --dns "A B"        DNS servers for the bond profile
+EOF
+}
+
+while (($#)); do
+  case $1 in
+    apply | check) MODE=$1; shift ;;
+    --bond) BOND=${2:?--bond needs a value}; shift 2 ;;
+    --mac) MAC=${2:?--mac needs a value}; shift 2 ;;
+    --primary) PRIMARY=${2:?--primary needs a value}; shift 2 ;;
+    --backup) BACKUP=${2:?--backup needs a value}; shift 2 ;;
+    --ip) IP=${2:?--ip needs a value}; shift 2 ;;
+    --lan-cidr) LAN_CIDR=${2:?--lan-cidr needs a value}; shift 2 ;;
+    --gateway) GATEWAY=${2:?--gateway needs a value}; shift 2 ;;
+    --dns) DNS=${2:?--dns needs a value}; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "x96-network-bond: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+[[ $MAC =~ ^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$ ]] || {
+  echo "x96-network-bond: invalid MAC: $MAC" >&2
+  exit 2
+}
+[[ $LAN_CIDR == */* ]] || {
+  echo "x96-network-bond: invalid LAN CIDR: $LAN_CIDR" >&2
+  exit 2
+}
+[[ $IP =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || {
+  echo "x96-network-bond: invalid IPv4 address: $IP" >&2
+  exit 2
+}
+[[ $GATEWAY =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || {
+  echo "x96-network-bond: invalid gateway: $GATEWAY" >&2
+  exit 2
+}
+[[ $BOND =~ ^[a-zA-Z0-9_.-]+$ && $PRIMARY =~ ^[a-zA-Z0-9_.-]+$ && $BACKUP =~ ^[a-zA-Z0-9_.-]+$ ]] || {
+  echo "x96-network-bond: invalid interface name" >&2
+  exit 2
+}
+[[ $PRIMARY != "$BACKUP" ]] || {
+  echo "x96-network-bond: primary and backup must differ" >&2
+  exit 2
+}
+
+MAC_LC=${MAC,,}
+PREFIX=${LAN_CIDR#*/}
+ADDR=$IP/$PREFIX
+read -r -a DNS_ARRAY <<<"$DNS"
+
+install -d -m 0755 "$STATE_DIR"
+touch "$LOG"
+chmod 0600 "$LOG"
+if [ "$(stat -c %s "$LOG")" -gt 1048576 ]; then
+  mv -f "$LOG" "$LOG.1"
+fi
+
+log() {
+  printf '%s %s\n' "$(date -Is)" "$*" >>"$LOG"
+  logger -t x96-network "$*" 2>/dev/null || true
+}
+
+write_result() {
+  local state=$1 changed=$2 message=$3
+  python3 - "$state" "$changed" "$message" "$ACTIVE_SLAVE" "$RESULT" <<'PY'
+import json
+import os
+import sys
+import tempfile
+
+state, changed, message, active_slave, path = sys.argv[1:6]
+payload = {
+    "state": state,
+    "changed": changed == "1",
+    "message": message,
+    "active_slave": active_slave,
+}
+directory = os.path.dirname(path)
+fd, tmp = tempfile.mkstemp(dir=directory, prefix=".result.")
+try:
+    with os.fdopen(fd, "w") as fh:
+        json.dump(payload, fh)
+        fh.write("\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+except BaseException:
+    os.unlink(tmp)
+    raise
+PY
+}
+
+profile_field() {
+  nmcli -g "$2" connection show "$1" 2>/dev/null || true
+}
+
+legacy_name_for() {
+  local ifname=$1 name type profile_ifname
+  while IFS=: read -r name type; do
+    [ "$type" = 802-3-ethernet ] || continue
+    case $name in
+      "$BOND" | "$BOND"-port-*) continue ;;
+    esac
+    profile_ifname=$(nmcli -g connection.interface-name connection show "$name" 2>/dev/null || true)
+    if [ "$profile_ifname" = "$ifname" ]; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done < <(nmcli -t -f NAME,TYPE connection show)
+  return 1
+}
+
+dhcpcd_has_static() {
+  local iface=$1
+  [ -f "$DHCPCD_CONF" ] || return 1
+  awk -v ifc="$iface" '
+    $0 == "interface " ifc { in_block = 1; next }
+    in_block && /^static[[:space:]]+ip_address=/ { found = 1; exit }
+    in_block && /^interface[[:space:]]/ { exit }
+    END { exit found ? 0 : 1 }
+  ' "$DHCPCD_CONF"
+}
+
+converged() {
+  local ifname conn opts dns carrier slave name type bond_uuid controller
+  [ "$(profile_field "$BOND" connection.type)" = bond ] || return 1
+  [ "$(profile_field "$BOND" connection.interface-name)" = "$BOND" ] || return 1
+  [ "$(profile_field "$BOND" connection.autoconnect-ports)" = 1 ] || return 1
+  bond_uuid=$(profile_field "$BOND" connection.uuid)
+  [ -n "$bond_uuid" ] || return 1
+  [ "$(profile_field "$BOND" ipv4.method)" = manual ] || return 1
+  [ "$(profile_field "$BOND" ipv4.addresses)" = "$ADDR" ] || return 1
+  [ "$(profile_field "$BOND" ipv4.gateway)" = "$GATEWAY" ] || return 1
+  [ "$(profile_field "$BOND" 802-3-ethernet.cloned-mac-address | tr '[:upper:]' '[:lower:]')" = "$MAC_LC" ] || return 1
+
+  opts=$(profile_field "$BOND" bond.options | tr -d ' ')
+  for want in "mode=active-backup" "primary=$PRIMARY" "primary_reselect=always" \
+    "fail_over_mac=none" "miimon=100"; do
+    case ",$opts," in
+      *",$want,"*) ;;
+      *) return 1 ;;
+    esac
+  done
+
+  dns=$(profile_field "$BOND" ipv4.dns | tr -d ' ')
+  for want in "${DNS_ARRAY[@]}"; do
+    case ",$dns," in
+      *",$want,"*) ;;
+      *) return 1 ;;
+    esac
+  done
+
+  for ifname in "$PRIMARY" "$BACKUP"; do
+    conn=$BOND-port-$ifname
+    [ "$(profile_field "$conn" connection.type)" = 802-3-ethernet ] || return 1
+    [ "$(profile_field "$conn" connection.interface-name)" = "$ifname" ] || return 1
+    controller=$(profile_field "$conn" connection.controller)
+    { [ "$controller" = "$BOND" ] || [ "$controller" = "$bond_uuid" ]; } || return 1
+    [ "$(profile_field "$conn" connection.port-type)" = bond ] || return 1
+    [ "$(profile_field "$conn" connection.autoconnect)" = yes ] || return 1
+  done
+
+  # Legacy eth0/eth1 profiles stay on disk as a manual fallback, but must not
+  # race the bond for a port at boot.
+  while IFS=: read -r name type; do
+    [ "$type" = 802-3-ethernet ] || continue
+    case $name in
+      "$BOND" | "$BOND"-port-*) continue ;;
+    esac
+    ifname=$(nmcli -g connection.interface-name connection show "$name" 2>/dev/null || true)
+    case $ifname in
+      "$PRIMARY" | "$BACKUP") [ "$(profile_field "$name" connection.autoconnect)" = no ] || return 1 ;;
+    esac
+  done < <(nmcli -t -f NAME,TYPE connection show)
+
+  [ -e "/sys/class/net/$BOND" ] || return 1
+  [ "$(cat "/sys/class/net/$BOND/address" 2>/dev/null)" = "$MAC_LC" ] || return 1
+  ip -4 addr show dev "$BOND" 2>/dev/null | grep -q "inet $ADDR " || return 1
+  ip route show default | grep -q "via $GATEWAY dev $BOND" || return 1
+  slave=$(cat "/sys/class/net/$BOND/bonding/active_slave" 2>/dev/null || true)
+  [ -n "$slave" ] || return 1
+  carrier=$(cat "/sys/class/net/$PRIMARY/carrier" 2>/dev/null || echo 0)
+  if [ "$carrier" = 1 ] && [ "$slave" != "$PRIMARY" ]; then
+    return 1
+  fi
+
+  if [ -f "$ADGUARD_CONF" ]; then
+    grep -qx "  interface_name: $BOND" "$ADGUARD_CONF" || return 1
+    dhcpcd_has_static "$BOND" || return 1
+    systemctl is-active --quiet "$ADGUARD_UNIT" || return 1
+    ss -lunp 2>/dev/null | grep -q "%${BOND}:67" || return 1
+    ss -ltnp 2>/dev/null | grep -q "${IP}:53" || return 1
+  fi
+  return 0
+}
+
+snapshot() {
+  local old
+  BACKUP_DIR=$(mktemp -d "$STATE_DIR/backup-$(date -u +%Y%m%dT%H%M%SZ).XXXXXX") || return 1
+  mkdir -p "$BACKUP_DIR/nm" || return 1
+  cp -a "$NM_DIR/." "$BACKUP_DIR/nm/" || return 1
+
+  if [ -f "$ADGUARD_CONF" ]; then
+    ADGUARD_PRESENT=1
+    cp -a "$ADGUARD_CONF" "$BACKUP_DIR/AdGuardHome.yaml" || return 1
+  fi
+  if [ -f "$DHCPCD_CONF" ]; then
+    DHCPCD_PRESENT=1
+    cp -a "$DHCPCD_CONF" "$BACKUP_DIR/dhcpcd.conf" || return 1
+  fi
+
+  LEGACY_ETH0_NAME=$(legacy_name_for "$BACKUP" || true)
+  LEGACY_ETH1_NAME=$(legacy_name_for "$PRIMARY" || true)
+  ADGUARD_WAS_ACTIVE=$(systemctl is-active "$ADGUARD_UNIT" 2>/dev/null || true)
+  {
+    printf 'legacy_eth0=%s\n' "$LEGACY_ETH0_NAME"
+    printf 'legacy_eth1=%s\n' "$LEGACY_ETH1_NAME"
+    printf 'adguard_active=%s\n' "$ADGUARD_WAS_ACTIVE"
+    printf 'address=%s\n' "$ADDR"
+  } >"$BACKUP_DIR/meta" || return 1
+
+  while IFS= read -r old; do
+    [ -n "$old" ] && rm -rf -- "$old"
+  done < <(ls -1dt "$STATE_DIR"/backup-* 2>/dev/null | tail -n +$((BACKUP_RETAIN + 1)) || true)
+  log "snapshot saved in $BACKUP_DIR"
+  return 0
+}
+
+disable_legacy_autoconnect() {
+  local name type ifname
+  while IFS=: read -r name type; do
+    [ "$type" = 802-3-ethernet ] || continue
+    case $name in
+      "$BOND" | "$BOND"-port-*) continue ;;
+    esac
+    ifname=$(nmcli -g connection.interface-name connection show "$name" 2>/dev/null || true)
+    case $ifname in
+      "$PRIMARY" | "$BACKUP") ;;
+      *) continue ;;
+    esac
+    if [ "$(profile_field "$name" connection.autoconnect)" != no ]; then
+      log "disable autoconnect on legacy profile $name ($ifname)"
+      nmcli connection modify "$name" connection.autoconnect no
+    fi
+  done < <(nmcli -t -f NAME,TYPE connection show)
+}
+
+ensure_port_profile() {
+  local ifname=$1 conn=$BOND-port-$1
+  if ! nmcli -t -f NAME connection show | grep -Fxq "$conn"; then
+    nmcli connection add type ethernet con-name "$conn" ifname "$ifname"
+  fi
+  # Port profiles may not carry IP settings at all (nmcli rejects ipv4/ipv6
+  # on a bond port); the bond profile owns the address.
+  nmcli connection modify "$conn" \
+    connection.interface-name "$ifname" \
+    connection.controller "$BOND" \
+    connection.port-type bond \
+    connection.autoconnect yes \
+    connection.autoconnect-priority 100
+}
+
+apply_nm() {
+  modprobe bonding 2>/dev/null || true
+
+  if ! nmcli -t -f NAME connection show | grep -Fxq "$BOND"; then
+    nmcli connection add type bond con-name "$BOND" ifname "$BOND"
+  fi
+  nmcli connection modify "$BOND" \
+    connection.interface-name "$BOND" \
+    connection.autoconnect yes \
+    connection.autoconnect-priority 100 \
+    connection.autoconnect-ports 1 \
+    802-3-ethernet.cloned-mac-address "$MAC" \
+    bond.options "mode=active-backup,primary=$PRIMARY,primary_reselect=always,miimon=100,updelay=200,downdelay=200,fail_over_mac=none" \
+    ipv4.method manual \
+    ipv4.addresses "$ADDR" \
+    ipv4.gateway "$GATEWAY" \
+    ipv4.dns "$DNS" \
+    ipv4.ignore-auto-dns yes \
+    ipv6.method auto
+
+  ensure_port_profile "$PRIMARY"
+  ensure_port_profile "$BACKUP"
+  disable_legacy_autoconnect
+
+  log "activating $BOND (primary $PRIMARY, backup $BACKUP)"
+  timeout 120 nmcli connection up "$BOND" >>"$LOG" 2>&1
+}
+
+verify_bond() {
+  local i slave carrier dns d
+  for i in $(seq 1 30); do
+    slave=$(cat "/sys/class/net/$BOND/bonding/active_slave" 2>/dev/null || true)
+    dns=$(profile_field "$BOND" ipv4.dns | tr -d ' ')
+    carrier=$(cat "/sys/class/net/$PRIMARY/carrier" 2>/dev/null || echo 0)
+    if [ -n "$slave" ] &&
+      [ "$(cat "/sys/class/net/$BOND/address" 2>/dev/null || true)" = "$MAC_LC" ] &&
+      ip -4 addr show dev "$BOND" 2>/dev/null | grep -q "inet $ADDR " &&
+      ip route show default | grep -q "via $GATEWAY dev $BOND" &&
+      { [ "$carrier" != 1 ] || [ "$slave" = "$PRIMARY" ]; } &&
+      ping -c1 -W2 -I "$BOND" "$GATEWAY" >/dev/null 2>&1; then
+      ACTIVE_SLAVE=$slave
+      for d in "${DNS_ARRAY[@]}"; do
+        case ",$dns," in
+          *",$d,"*) ;;
+          *) return 1 ;;
+        esac
+      done
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+set_adguard_interface() {
+  local iface=$1
+  python3 - "$ADGUARD_CONF" "$iface" <<'PY'
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+iface = sys.argv[2]
+text = path.read_text()
+new, count = re.subn(r"(?m)^  interface_name:.*$", f"  interface_name: {iface}", text, count=1)
+if count != 1:
+    raise SystemExit(f"x96-network-bond: no interface_name line in {path}")
+if new == text:
+    raise SystemExit(0)
+st = path.stat()
+fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".")
+try:
+    with os.fdopen(fd, "w") as fh:
+        fh.write(new)
+    os.chmod(tmp, st.st_mode & 0o777)
+    os.chown(tmp, st.st_uid, st.st_gid)
+    os.replace(tmp, path)
+except BaseException:
+    os.unlink(tmp)
+    raise
+PY
+}
+
+ensure_dhcpcd_block() {
+  local iface=$1
+  dhcpcd_has_static "$iface" && return 0
+  if grep -qx "interface $iface" "$DHCPCD_CONF"; then
+    return 1
+  fi
+  install -d -m 0755 "$(dirname "$DHCPCD_CONF")"
+  printf '\n# Added by x96-network-bond for the NetworkManager %s profile.\ninterface %s\nstatic ip_address=%s\n' \
+    "$iface" "$iface" "$ADDR" >>"$DHCPCD_CONF"
+  return 0
+}
+
+apply_adguard() {
+  if [ "$ADGUARD_PRESENT" != 1 ]; then
+    log "no AdGuard config; leaving AdGuard untouched"
+    return 0
+  fi
+
+  if ! ensure_dhcpcd_block "$BOND"; then
+    log "ERROR: $DHCPCD_CONF has an incomplete interface $BOND block"
+    return 1
+  fi
+
+  # Stop it first: AdGuard owns the YAML while running and may rewrite it on
+  # shutdown, which would lose interface_name: bond0.
+  if [ "$ADGUARD_WAS_ACTIVE" = active ]; then
+    log "stopping $ADGUARD_UNIT to move DNS/DHCP to $BOND"
+    timeout 60 systemctl stop "$ADGUARD_UNIT" >>"$LOG" 2>&1
+  fi
+  set_adguard_interface "$BOND"
+  if [ "$ADGUARD_WAS_ACTIVE" = active ]; then
+    log "starting $ADGUARD_UNIT with DNS/DHCP on $BOND"
+    timeout 90 systemctl start "$ADGUARD_UNIT" >>"$LOG" 2>&1
+  fi
+}
+
+verify_adguard() {
+  local i healthy
+  [ "$ADGUARD_PRESENT" = 1 ] || return 0
+  [ "$ADGUARD_WAS_ACTIVE" = active ] || return 0
+  for i in $(seq 1 45); do
+    healthy=0
+    if systemctl is-active --quiet "$ADGUARD_UNIT" &&
+      ss -lunp 2>/dev/null | grep -q "%${BOND}:67" &&
+      ss -ltnp 2>/dev/null | grep -q "${IP}:53"; then
+      if command -v curl >/dev/null 2>&1; then
+        curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:3000/" >/dev/null 2>&1 && healthy=1
+      else
+        healthy=1
+      fi
+    fi
+    [ "$healthy" = 1 ] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+rollback() {
+  local reason=$1 i ok=0 adguard_ok=1
+  IN_ROLLBACK=1
+  set +e
+  trap - ERR
+  log "rolling back: $reason"
+
+  # Do not let NetworkManager immediately re-create the bond while the old
+  # profiles are being restored.
+  nmcli connection modify "$BOND" connection.autoconnect no >/dev/null 2>&1
+  nmcli connection modify "$BOND-port-$PRIMARY" connection.autoconnect no >/dev/null 2>&1
+  nmcli connection modify "$BOND-port-$BACKUP" connection.autoconnect no >/dev/null 2>&1
+  timeout 30 nmcli connection down "$BOND" >/dev/null 2>&1
+
+  if [ -d "$BACKUP_DIR/nm" ] && [ -n "$(ls -A "$BACKUP_DIR/nm" 2>/dev/null)" ]; then
+    rm -f "$NM_DIR"/*.nmconnection
+    cp -a "$BACKUP_DIR/nm/." "$NM_DIR/"
+    chmod 600 "$NM_DIR"/*.nmconnection 2>/dev/null
+  else
+    nmcli connection delete "$BOND" "$BOND-port-$PRIMARY" "$BOND-port-$BACKUP" >/dev/null 2>&1
+  fi
+  nmcli connection reload >/dev/null 2>&1
+
+  if [ -n "$LEGACY_ETH0_NAME" ]; then
+    timeout 60 nmcli connection up "$LEGACY_ETH0_NAME" >/dev/null 2>&1
+  else
+    timeout 60 nmcli device connect "$BACKUP" >/dev/null 2>&1
+  fi
+
+  for i in $(seq 1 30); do
+    if ip -4 addr show dev "$BACKUP" 2>/dev/null | grep -q "inet $ADDR " &&
+      ping -c1 -W2 -I "$BACKUP" "$GATEWAY" >/dev/null 2>&1; then
+      ok=1
+      break
+    fi
+    sleep 2
+  done
+
+  # With the cable already in eth1 the old eth0 profile cannot come up; try its
+  # previous eth1 profile too, even though that one is normally DHCP.
+  if [ "$ok" = 0 ] && [ -n "$LEGACY_ETH1_NAME" ]; then
+    timeout 60 nmcli connection up "$LEGACY_ETH1_NAME" >/dev/null 2>&1
+  fi
+
+  if [ "$ADGUARD_PRESENT" = 1 ] && [ -f "$BACKUP_DIR/AdGuardHome.yaml" ]; then
+    # Stop AdGuard before restoring its YAML: the running process owns the file
+    # and may write it back on shutdown.
+    if [ "$ADGUARD_WAS_ACTIVE" = active ]; then
+      timeout 60 systemctl stop "$ADGUARD_UNIT" >/dev/null 2>&1
+    fi
+    cp -a "$BACKUP_DIR/AdGuardHome.yaml" "$ADGUARD_CONF"
+    if [ "$DHCPCD_PRESENT" = 1 ] && [ -f "$BACKUP_DIR/dhcpcd.conf" ]; then
+      cp -a "$BACKUP_DIR/dhcpcd.conf" "$DHCPCD_CONF"
+    fi
+    if [ "$ADGUARD_WAS_ACTIVE" = active ]; then
+      if [ "$ok" = 1 ]; then
+        set_adguard_interface "$BACKUP" >/dev/null 2>&1 || true
+        ensure_dhcpcd_block "$BACKUP" >/dev/null 2>&1 || true
+      fi
+      timeout 90 systemctl start "$ADGUARD_UNIT" >/dev/null 2>&1
+      if [ "$ok" = 1 ]; then
+        adguard_ok=0
+        for i in $(seq 1 30); do
+          if ss -lunp 2>/dev/null | grep -q "%${BACKUP}:67" &&
+            ss -ltnp 2>/dev/null | grep -q "${IP}:53"; then
+            adguard_ok=1
+            break
+          fi
+          sleep 2
+        done
+      fi
+    fi
+  fi
+
+  if [ "$ok" = 1 ] && [ "$adguard_ok" = 1 ]; then
+    write_result rolled-back 1 "transaction failed ($reason); restored $ADDR on $BACKUP"
+    log "rollback restored $ADDR on $BACKUP"
+  else
+    write_result failed 1 "transaction failed ($reason); rollback could not restore $ADDR/AdGuard on $BACKUP"
+    log "rollback FAILED to restore $ADDR/AdGuard on $BACKUP"
+  fi
+  IN_ROLLBACK=0
+  [ "$ok" = 1 ] && [ "$adguard_ok" = 1 ]
+}
+
+on_error() {
+  local rc=$? line=$1
+  trap - ERR
+  set +e
+  if [ "$IN_ROLLBACK" = 1 ]; then
+    exit "$rc"
+  fi
+  log "unexpected failure rc=$rc at line $line"
+  rollback "unexpected failure rc=$rc at line $line"
+  exit 1
+}
+
+main() {
+  if [ "$MODE" = check ]; then
+    exec 9>"$LOCK"
+    flock -s -n 9 || {
+      echo "transaction running" >&2
+      exit 2
+    }
+    if converged; then
+      echo "converged"
+      exit 0
+    fi
+    echo "changes needed"
+    exit 1
+  fi
+
+  exec 9>"$LOCK"
+  if ! flock -w 300 9; then
+    write_result failed 0 "another x96 network transaction is still running"
+    exit 1
+  fi
+
+  if converged; then
+    log "already converged"
+    write_result already 0 "$BOND carries $ADDR; AdGuard uses $BOND"
+    exit 0
+  fi
+
+  log "starting transaction for $BOND ($PRIMARY primary, $BACKUP backup, $ADDR, MAC $MAC_LC)"
+  if ! snapshot; then
+    write_result failed 0 "could not snapshot NetworkManager/AdGuard; nothing changed"
+    exit 1
+  fi
+  trap 'on_error $LINENO' ERR
+
+  apply_nm
+  if ! verify_bond; then
+    trap - ERR
+    set +e
+    rollback "$BOND did not verify within 60s"
+    exit 1
+  fi
+  log "$BOND is up on $ACTIVE_SLAVE with $ADDR"
+
+  apply_adguard
+  if ! verify_adguard; then
+    trap - ERR
+    set +e
+    rollback "AdGuard did not bind DNS/DHCP to $BOND"
+    exit 1
+  fi
+
+  trap - ERR
+  log "transaction complete: $BOND on $ACTIVE_SLAVE, DNS/DHCP on $BOND"
+  write_result success 1 "$BOND is active on $ACTIVE_SLAVE with $ADDR; AdGuard listens on $BOND"
+  exit 0
+}
+
+main

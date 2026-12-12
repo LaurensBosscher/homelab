@@ -5,13 +5,17 @@ x96_timezone: Europe/Zurich
 # /etc/apt/apt.conf.d/50unattended-upgrades (trixie-security).
 x96_debian_codename: trixie
 x96_lan_cidr: 192.168.1.0/24
-# Static address on eth0 (NetworkManager). The X96 is the LAN's DHCP server
-# (AdGuard Home), so it cannot lease its own address; its DNS is external so it
-# does not depend on itself.
+# Static LAN address on bond0 (NetworkManager): active-backup over the USB 3
+# Gigabit NIC (eth1, primary) and the onboard 100M NIC (eth0, backup). The X96
+# is the LAN's DHCP server (AdGuard Home), so it cannot lease its own address;
+# bond0 keeps the MAC the router and leases already know. DNS stays external.
 x96_ip: 192.168.1.116
 x96_gateway: 192.168.1.1
 x96_dns: [1.1.1.1, 9.9.9.9]
-x96_nm_connection: Wired connection 1
+x96_bond_name: bond0
+x96_bond_mac: "90:0e:b3:d5:d7:b5"
+x96_bond_primary: eth1
+x96_bond_backup: eth0
 # The OpenStick runs the Beszel hub (polls the agent on 45876) and the
 # Cloudflare tunnel that serves adguard_x96 / zeroclaw_x96.
 x96_openstick_ip: 192.168.1.174
@@ -27,8 +31,6 @@ x96_snowflake_stats_port: 9910
 x96_disabled_services:
   - openvpn.service
   - nfs-blkmap.service
-  - rpcbind.service
-  - rpcbind.socket
   - wpa_supplicant.service
 # Journald stays volatile: armbian-ramlog + rsyslog is the durable log path.
 # These caps bound RAM use and rotation; no journal writes go to the eMMC.
@@ -100,11 +102,20 @@ x96_backup_keep_yearly: 1
 # (heartbeat to the OpenStick's Gatus endpoint maintenance_x96-backup; without it
 # no heartbeat).
 x96_backup_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
-# Transmission seeds Linux ISOs (tasks/transmission.yml). eth0 is 100 Mb/s
-# full duplex and also carries LAN DNS/DHCP, the game servers and Snowflake,
-# so each direction is capped at about 40-50 Mb/s. Units are kB/s (1000 bytes).
-x96_transmission_speed_limit_up: 5000
-x96_transmission_speed_limit_down: 6000
+# Removable disks (tasks/storage.yml). UUIDs are the filesystem UUIDs on the box.
+# The SSD (Btrfs) holds the NAS share and Transmission; the NTFS drives are read-only.
+x96_disks:
+  - {path: /srv/ssd, uuid: af187fc2-1c34-45e9-bd42-f5f145c64a67, fstype: btrfs, opts: "noatime,nofail,x-systemd.device-timeout=60s"}
+  - {path: /srv/media/games, uuid: 4A9031A090319383, fstype: ntfs3, opts: "ro,nofail,x-systemd.device-timeout=60s,iocharset=utf8,dmask=0022,fmask=0133"}
+  - {path: /srv/media/retro, uuid: 3440FBA140FB684E, fstype: ntfs3, opts: "ro,nofail,x-systemd.device-timeout=60s,iocharset=utf8,dmask=0022,fmask=0133"}
+# One read-only ROM tree merged from both drives, served to RomM, Samba and NFS.
+x96_rom_overlay:
+  path: /srv/media/library/roms
+  opts: "lowerdir=/srv/media/retro/roms:/srv/media/games/roms,ro,nofail,x-systemd.requires-mounts-for=/srv/media/retro,x-systemd.requires-mounts-for=/srv/media/games"
+
+# Transmission seeds from the SSD (tasks/storage.yml). Units are kB/s (1000 bytes).
+x96_transmission_speed_limit_up: 25000
+x96_transmission_speed_limit_down: 60000
 # The router forwards this port (TCP and UDP) to the X96. NAT-PMP/UPnP is off:
 # userns containers may not reach the router.
 x96_transmission_peer_port: 51413

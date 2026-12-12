@@ -2,10 +2,6 @@
 - name: Reload systemd
   ansible.builtin.systemd:
     daemon_reload: true
-- name: Reactivate eth0
-  ansible.builtin.command:
-    argv: [nmcli, connection, up, "{{ x96_nm_connection }}"]
-  changed_when: true
 - name: Restart zram
   ansible.builtin.systemd:
     name: armbian-zram-config
@@ -38,7 +34,8 @@
 - name: Restart greetd
   ansible.builtin.systemd:
     name: greetd
-    state: restarted
+    # A config change must not start greetd while the GUI is meant to be off.
+    state: "{{ 'restarted' if (x96_gui_enabled | default(false) | bool) else 'stopped' }}"
 - name: Reload ssh
   ansible.builtin.systemd:
     name: ssh

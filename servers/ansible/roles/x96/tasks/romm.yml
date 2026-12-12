@@ -1,0 +1,39 @@
+---
+# RomM library browser on port 8085 (LAN only, see nftables). Its containers are
+# quadlets in templates/quadlets (romm-db.container, romm.container).
+
+- name: Create RomM directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.owner | default('root') }}"
+    mode: "0755"
+  loop:
+    - {path: /etc/quadlets/romm}
+    - {path: /var/lib/romm}
+    - {path: /var/lib/romm/db}
+    - {path: /var/lib/romm/assets, owner: 1000}
+    - {path: /var/lib/romm/resources, owner: 1000}
+    - {path: /var/lib/romm/redis, owner: 1000}
+  tags: [x96_romm]
+
+# Generated once on the box; never in the repo. The RomM image runs as uid 1000.
+- name: Generate RomM and MariaDB secrets
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    db_pw=$(openssl rand -hex 24)
+    root_pw=$(openssl rand -hex 24)
+    auth=$(openssl rand -hex 32)
+    cat > /etc/quadlets/romm/romm.env <<EOF
+    MARIADB_ROOT_PASSWORD=${root_pw}
+    MARIADB_PASSWORD=${db_pw}
+    DB_PASSWD=${db_pw}
+    ROMM_AUTH_SECRET_KEY=${auth}
+    EOF
+  args:
+    executable: /bin/bash
+    creates: /etc/quadlets/romm/romm.env
+  no_log: true
+  tags: [x96_romm]
