@@ -223,6 +223,44 @@ data:
                 description: Instance admin dashboard
                 icon: https://cdn.jsdelivr.net/gh/selfhst/icons/png/aiostreams.png
                 siteMonitor: http://aiostreams.aiostreams.svc.cluster.local:3000
+                # Instance stats via the AIOStreams dashboard API (admin) and
+                # the public status endpoint. The admin widgets need a
+                # long-TTL login cookie in the homepage-vars secret as
+                # HOMEPAGE_VAR_AIOSTREAMS_SESSION (see PR notes).
+                widgets:
+                    - type: customapi
+                      url: http://aiostreams.aiostreams.svc.cluster.local:3000/api/v1/dashboard/streams/live
+                      refreshInterval: 10000
+                      headers:
+                        Cookie: "aiostreams.session={{HOMEPAGE_VAR_AIOSTREAMS_SESSION}}"
+                      mappings:
+                        - field: data.summary.streaming
+                          label: Streaming
+                          format: number
+                        - field: data.summary.paused
+                          label: Paused
+                          format: number
+                        - field: data.summary.totalBytesPerSec
+                          label: Bandwidth
+                          format: bitrate
+                    - type: customapi
+                      url: http://aiostreams.aiostreams.svc.cluster.local:3000/api/v1/dashboard/streams/bandwidth?window=24h
+                      refreshInterval: 60000
+                      headers:
+                        Cookie: "aiostreams.session={{HOMEPAGE_VAR_AIOSTREAMS_SESSION}}"
+                      mappings:
+                        - field: data.total
+                          label: 24h Traffic
+                          format: bytes
+                    - type: customapi
+                      url: http://aiostreams.aiostreams.svc.cluster.local:3000/api/v1/status
+                      refreshInterval: 300000
+                      mappings:
+                        - field: data.version
+                          label: Version
+                        - field: data.users
+                          label: Users
+                          format: number
             - Glasshouse:
                 href: http://192.168.1.111:8080/
                 description: LG TV dashboard & Home (HTTP offline on :8080)
