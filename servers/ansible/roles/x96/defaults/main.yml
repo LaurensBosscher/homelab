@@ -114,8 +114,8 @@ x96_rom_overlay:
   opts: "lowerdir=/srv/media/retro/roms:/srv/media/games/roms,ro,nofail,x-systemd.requires-mounts-for=/srv/media/retro,x-systemd.requires-mounts-for=/srv/media/games"
 
 # Transmission seeds from the SSD (tasks/storage.yml). Units are kB/s (1000 bytes).
-x96_transmission_speed_limit_up: 25000
-x96_transmission_speed_limit_down: 60000
+x96_transmission_speed_limit_up: 100000
+x96_transmission_speed_limit_down: 100000
 # The router forwards this port (TCP and UDP) to the X96. NAT-PMP/UPnP is off:
 # userns containers may not reach the router.
 x96_transmission_peer_port: 51413
@@ -130,3 +130,15 @@ x96_transmission_torrents:
     url: https://www.linuxmint.com/torrents/linuxmint-22.3-cinnamon-64bit.iso.torrent
   - name: debian-netinst
     url: https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/debian-13.8.0-amd64-netinst.iso.torrent
+  - name: ubuntu-26.04.1-desktop
+    url: https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-desktop-amd64.iso.torrent
+  - name: kali-2026.3-installer
+    url: https://cdimage.kali.org/current/kali-linux-2026.3-installer-amd64.iso.torrent
+  - name: cachyos-desktop-261123
+    url: magnet:?xt=urn:btih:05ba4acb9c40dec46421737c13ea301b4d5b55db&dn=cachyos-desktop-linux-261123.iso&tr=udp%3A%2F%2Ffosstorrents.com%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce
+  - name: wikipedia-en-2022-05-pre-chatgpt
+    url: https://academictorrents.com/download/ab13148ab9b64f11c9548fb87bf05f8ce64cb15a.torrent
+  - name: wikipedia-european-languages-2026-06
+    url: https://academictorrents.com/download/04c55531c1617744bd76a3b126a19c4ba48cb2a2.torrent
+  - name: wikipedia-asian-languages-2026-05
+    url: https://academictorrents.com/download/0d6c1cb68beb572c88f302048be4f2917d226168.torrent
