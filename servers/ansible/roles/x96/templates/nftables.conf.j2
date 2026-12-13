@@ -21,6 +21,7 @@ table inet x96 {
     iif lo accept
     meta l4proto { icmp, ipv6-icmp } accept
     ip saddr {{ x96_lan_cidr }} tcp dport 22 accept comment "ssh"
+    ip saddr {{ x96_podman_subnet }} tcp dport 22 accept comment "ssh: zeroclaw container (key-only)"
     ip saddr {{ x96_lan_cidr }} udp dport 123 accept comment "chrony"
     ip saddr {{ x96_lan_cidr }} tcp dport { 445, 2049, 8085 } accept comment "SMB, NFS and RomM"
     ip saddr {{ x96_beszel_hub_ip }} tcp dport 45876 accept comment "beszel hub (openstick)"

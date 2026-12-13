@@ -87,3 +87,10 @@
     key: "{{ homelab_gitops_ssh_pubkey }}"
     key_options: 'from="{{ homelab_gitops_runner_ip }}"'
   tags: [openstick, openstick_gitops]
+
+- name: Authorize the X96 ZeroClaw container
+  ansible.posix.authorized_key:
+    user: "{{ ansible_user }}"
+    key: "{{ zeroclaw_ssh_pubkey }}"
+    key_options: 'from="{{ homelab_gitops_runner_ip }}"'
+  tags: [openstick, openstick_gitops]

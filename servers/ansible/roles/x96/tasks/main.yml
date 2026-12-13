@@ -177,12 +177,15 @@
   failed_when: false
   tags: [x96_tuning, x96_dns]
 
-- name: Prefer ordered journaling on the eMMC root
+# /boot/uEnv.txt boots the root ext4 with rootflags=data=writeback. fstab must
+# name the same data mode; a remount cannot switch data modes at runtime, so
+# data=ordered here made systemd-remount-fs fail on every boot.
+- name: Align ext4 data mode on the eMMC root with the kernel cmdline
   ansible.builtin.replace:
     path: /etc/fstab
     regexp: '(UUID=[^\s]+\s+/\s+ext4\s+)([^\s]+)'
-    replace: '\1defaults,noatime,nodiratime,commit=600,data=ordered,errors=remount-ro'
-  notify: Remount root ordered
+    replace: '\1defaults,noatime,nodiratime,commit=600,data=writeback,errors=remount-ro'
+  notify: Remount root writeback
   tags: [x96_tuning, x96_storage]
 
 - name: Enable weekly fstrim
@@ -475,6 +478,68 @@
     - { path: /var/lib/adguardhome/conf, mode: "0755" }
     - { path: /var/lib/adguardhome/work, mode: "0755" }
     - { path: /var/lib/zeroclaw, mode: "0700" }
+  tags: [x96_quadlets, gitops]
+
+# ZeroClaw ssh client (in-container /zeroclaw-data/ssh). Key never leaves the box.
+- name: Create ZeroClaw SSH dir
+  ansible.builtin.file:
+    path: /var/lib/zeroclaw/ssh
+    state: directory
+    mode: "0700"
+  tags: [x96_quadlets, gitops]
+
+- name: Create ZeroClaw SSH key
+  ansible.builtin.command: ssh-keygen -q -t ed25519 -a 100 -N "" -C zeroclaw@x96 -f /var/lib/zeroclaw/ssh/id_zeroclaw
+  args:
+    creates: /var/lib/zeroclaw/ssh/id_zeroclaw
+  tags: [x96_quadlets, gitops]
+
+- name: Read ZeroClaw SSH key
+  ansible.builtin.slurp:
+    src: /var/lib/zeroclaw/ssh/id_zeroclaw.pub
+  register: x96_zeroclaw_pubkey
+  tags: [x96_quadlets, gitops]
+
+- name: Check ZeroClaw key matches group_vars
+  ansible.builtin.assert:
+    that: zeroclaw_ssh_pubkey == (x96_zeroclaw_pubkey.content | b64decode | trim)
+    fail_msg: Set zeroclaw_ssh_pubkey in group_vars/all.yml to the key in /var/lib/zeroclaw/ssh/id_zeroclaw.pub.
+  tags: [x96_quadlets, gitops]
+
+- name: Authorize the ZeroClaw container on this box
+  ansible.posix.authorized_key:
+    user: root
+    key: "{{ zeroclaw_ssh_pubkey }}"
+    key_options: 'from="{{ x96_podman_subnet }}"'
+  tags: [x96_quadlets, gitops]
+
+- name: Install ZeroClaw SSH client config
+  ansible.builtin.template:
+    src: zeroclaw-ssh-config.j2
+    dest: /var/lib/zeroclaw/ssh/config
+    mode: "0600"
+  tags: [x96_quadlets, gitops]
+
+# Pin this box's own host key for the Podman gateway (replaces the entry left from
+# when ZeroClaw ran on the OpenStick, where 10.88.0.1 was the stick).
+- name: Read X96 SSH host key
+  ansible.builtin.slurp:
+    src: /etc/ssh/ssh_host_ed25519_key.pub
+  register: x96_ssh_host_key
+  tags: [x96_quadlets, gitops]
+
+- name: Pin X96 host key for ZeroClaw
+  ansible.builtin.known_hosts:
+    path: /var/lib/zeroclaw/ssh/known_hosts
+    name: 10.88.0.1
+    key: "10.88.0.1 {{ (x96_ssh_host_key.content | b64decode).split()[:2] | join(' ') }}"
+  tags: [x96_quadlets, gitops]
+
+- name: Remove retired ZeroClaw SSH key
+  ansible.builtin.file:
+    path: "/var/lib/zeroclaw/ssh/{{ item }}"
+    state: absent
+  loop: [id_ed25519, id_ed25519.pub]
   tags: [x96_quadlets, gitops]
 
 # Admin endpoints (paircode, reload, ...) are localhost-only inside the container:
