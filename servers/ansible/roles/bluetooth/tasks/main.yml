@@ -28,6 +28,10 @@
     state: started
   tags: [bluetooth]
 
+- name: Enable experimental bluetoothd for passive scanning
+  ansible.builtin.include_tasks: passive.yml
+  tags: [bluetooth, bluetooth_passive]
+
 - name: Allow the climate-sensors pod to reach BlueZ
   ansible.builtin.include_tasks: climate_selinux.yml
   tags: [bluetooth, climate_selinux]
