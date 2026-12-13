@@ -281,6 +281,13 @@ data:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
 
+      - name: climate-sensors
+        group: cluster
+        url: "http://climate-sensors.climate-sensors.svc.cluster.local:8097/healthz"
+        interval: 5m
+        conditions:
+          - "[STATUS] == 200"
+
       - name: forgejo
         group: cluster
         url: "http://forgejo.forgejo.svc.cluster.local:3000/api/healthz"
