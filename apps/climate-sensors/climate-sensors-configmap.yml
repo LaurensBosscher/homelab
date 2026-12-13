@@ -1,0 +1,224 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: climate-sensors-script
+  labels:
+    app.kubernetes.io/name: climate-sensors
+    app.kubernetes.io/part-of: homelab
+data:
+  climate_sensors.py: |
+    # Passive-ish BLE listener for Xiaomi LYWSD02 (MiBeacon, unencrypted).
+    # Listens to advertisements only; never connects, so sensors spend no extra battery.
+    import asyncio
+    import html
+    import json
+    import os
+    import sqlite3
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from bleak import BleakScanner
+
+    DB_PATH = os.environ.get("DB_PATH", "/data/readings.db")
+    PORT = int(os.environ.get("PORT", "8097"))
+    WRITE_INTERVAL = int(os.environ.get("WRITE_INTERVAL", "60"))
+    RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "90"))
+    # "MAC=Name,MAC=Name". Names are per-MAC so the mapping survives sensor swaps.
+    NAMES = {
+        k.strip().upper(): v.strip()
+        for k, v in (p.split("=", 1) for p in os.environ.get("SENSOR_NAMES", "").split(",") if "=" in p)
+    }
+
+    XIAOMI_UUID = "0000fe95-0000-1000-8000-00805f9b34fb"
+    LYWSD02_PRODUCT_ID = 0x045B
+    OBJ_TEMPERATURE = 0x1004  # int16 LE, /10 degC
+    OBJ_HUMIDITY = 0x1006  # uint16 LE, /10 %
+    OBJ_BATTERY = 0x100A  # uint8 %
+
+    latest: dict[str, dict] = {}
+    lock = threading.Lock()
+
+
+    def parse_mibeacon(data: bytes) -> dict | None:
+        if len(data) < 5:
+            return None
+        frame = int.from_bytes(data[0:2], "little")
+        if int.from_bytes(data[2:4], "little") != LYWSD02_PRODUCT_ID:
+            return None
+        if frame & 0x0008:  # encrypted payload: needs a bindkey, not handled here
+            return None
+        pos = 5
+        if frame & 0x0020:  # MAC address present
+            pos += 6
+        if frame & 0x0010:  # capability byte present
+            pos += 1
+        out: dict = {}
+        while pos + 3 <= len(data):
+            oid = int.from_bytes(data[pos : pos + 2], "little")
+            length = data[pos + 2]
+            value = data[pos + 3 : pos + 3 + length]
+            pos += 3 + length
+            if len(value) != length:
+                break
+            if oid == OBJ_TEMPERATURE and length == 2:
+                out["temp"] = int.from_bytes(value, "little", signed=True) / 10
+            elif oid == OBJ_HUMIDITY and length == 2:
+                out["humidity"] = int.from_bytes(value, "little") / 10
+            elif oid == OBJ_BATTERY and length == 1:
+                out["battery"] = value[0]
+        return out or None
+
+
+    def on_advertisement(device, adv) -> None:
+        data = adv.service_data.get(XIAOMI_UUID)
+        if not data:
+            return
+        parsed = parse_mibeacon(data)
+        if not parsed:
+            return
+        mac = device.address.upper()
+        with lock:
+            entry = latest.setdefault(mac, {})
+            entry.update(parsed)
+            entry["rssi"] = adv.rssi
+            entry["seen"] = time.time()
+            entry["dirty"] = True
+
+
+    def db_connect() -> sqlite3.Connection:
+        conn = sqlite3.connect(DB_PATH, timeout=10)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+
+    def init_db() -> None:
+        with db_connect() as conn:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS readings (
+                    ts INTEGER NOT NULL,
+                    mac TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    temp REAL,
+                    humidity REAL,
+                    battery INTEGER,
+                    rssi INTEGER
+                )"""
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS readings_mac_ts ON readings (mac, ts)")
+        conn.close()
+
+
+    def flush() -> None:
+        now = int(time.time())
+        rows = []
+        with lock:
+            for mac, e in latest.items():
+                if e.pop("dirty", False) and "temp" in e:
+                    rows.append((now, mac, NAMES.get(mac, mac), e["temp"], e.get("humidity"), e.get("battery"), e.get("rssi")))
+        conn = db_connect()
+        with conn:
+            if rows:
+                conn.executemany("INSERT INTO readings VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+            conn.execute("DELETE FROM readings WHERE ts < ?", (now - RETENTION_DAYS * 86400,))
+        conn.close()
+
+
+    def latest_rows() -> list[dict]:
+        conn = db_connect()
+        since = int(time.time()) - 86400
+        rows = conn.execute(
+            """SELECT r.mac, r.name, r.temp, r.humidity, r.battery, r.rssi, r.ts,
+                      (SELECT MIN(temp) FROM readings w WHERE w.mac = r.mac AND w.ts >= ?) AS temp_min,
+                      (SELECT MAX(temp) FROM readings w WHERE w.mac = r.mac AND w.ts >= ?) AS temp_max,
+                      (SELECT MIN(humidity) FROM readings w WHERE w.mac = r.mac AND w.ts >= ?) AS hum_min,
+                      (SELECT MAX(humidity) FROM readings w WHERE w.mac = r.mac AND w.ts >= ?) AS hum_max
+               FROM readings r
+               WHERE r.ts = (SELECT MAX(ts) FROM readings x WHERE x.mac = r.mac)
+               ORDER BY r.rssi DESC""",
+            (since, since, since, since),
+        ).fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+
+
+    PAGE = """<!doctype html>
+    <html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="60">
+    <title>Climate</title>
+    <style>
+    body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:640px;padding:0 1rem;background:#111;color:#eee}
+    table{border-collapse:collapse;width:100%}
+    th,td{padding:.5rem;border-bottom:1px solid #333;text-align:left}
+    th{font-weight:600;color:#aaa}
+    .muted{color:#888;font-size:.85rem}
+    </style></head><body>
+    <h1>Climate</h1>
+    <table><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>24h temp</th><th>24h humidity</th></tr></thead>
+    <tbody>{rows}</tbody></table>
+    <p class="muted">Updated {updated}. Signal strength (RSSI) sorts rooms; strongest first.
+    Page reloads every minute.</p>
+    </body></html>"""
+
+
+    def render_page() -> bytes:
+        rows = latest_rows()
+        now = time.time()
+        body = []
+        for r in rows:
+            body.append(
+                "<tr><td>{name}<div class='muted'>{mac}, {rssi} dBm</div></td>"
+                "<td>{t:.1f} °C</td><td>{h:.1f} %</td><td>{b}</td>"
+                "<td class='muted'>{tmin:.1f} – {tmax:.1f} °C</td>"
+                "<td class='muted'>{hmin:.1f} – {hmax:.1f} %</td></tr>".format(
+                    name=html.escape(r["name"]),
+                    mac=html.escape(r["mac"]),
+                    rssi=r["rssi"],
+                    t=r["temp"],
+                    h=r["humidity"] or 0,
+                    b=f"{r['battery']} %" if r["battery"] is not None else "–",
+                    tmin=r["temp_min"],
+                    tmax=r["temp_max"],
+                    hmin=r["hum_min"] or 0,
+                    hmax=r["hum_max"] or 0,
+                )
+            )
+        updated = "just now" if not rows else f"{int((now - max(r['ts'] for r in rows)) / 60)} min ago"
+        return PAGE.replace("{rows}", "".join(body)).replace("{updated}", updated).encode()
+
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/":
+                payload, ctype = render_page(), "text/html; charset=utf-8"
+            elif self.path == "/api/latest":
+                payload, ctype = json.dumps(latest_rows()).encode(), "application/json"
+            elif self.path == "/healthz":
+                payload, ctype = b"ok", "text/plain"
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args) -> None:  # keep logs quiet; probes hit this often
+            return
+
+
+    async def main() -> None:
+        init_db()
+        server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        scanner = BleakScanner(detection_callback=on_advertisement)
+        async with scanner:
+            while True:
+                await asyncio.sleep(WRITE_INTERVAL)
+                flush()
+
+
+    if __name__ == "__main__":
+        asyncio.run(main())
