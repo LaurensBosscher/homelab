@@ -19,6 +19,7 @@ data:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     from bleak import BleakScanner
+    from bleak.assigned_numbers import AdvertisementDataType
 
     DB_PATH = os.environ.get("DB_PATH", "/data/readings.db")
     PORT = int(os.environ.get("PORT", "8097"))
@@ -213,7 +214,13 @@ data:
         init_db()
         server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        scanner = BleakScanner(detection_callback=on_advertisement)
+        # Passive: BlueZ AdvertisementMonitor, so no scan requests reach the sensors.
+        # Needs bluetoothd -E (host drop-in in the bluetooth role).
+        scanner = BleakScanner(
+            detection_callback=on_advertisement,
+            scanning_mode="passive",
+            bluez={"or_patterns": [(0, AdvertisementDataType.SERVICE_DATA_UUID16, b"\x95\xfe")]},
+        )
         async with scanner:
             while True:
                 await asyncio.sleep(WRITE_INTERVAL)

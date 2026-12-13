@@ -1,0 +1,33 @@
+---
+# bleak passive scanning needs bluetoothd -E. Persistent drop-in; restart only on change.
+- name: Ensure bluetoothd drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/bluetooth.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [bluetooth, bluetooth_passive]
+
+- name: Enable experimental bluetoothd for passive scanning
+  ansible.builtin.template:
+    src: bluetoothd-experimental.conf.j2
+    dest: /etc/systemd/system/bluetooth.service.d/experimental.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: bluetooth_dropin
+  tags: [bluetooth, bluetooth_passive]
+
+- name: Reload systemd after drop-in change
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: bluetooth_dropin.changed
+  tags: [bluetooth, bluetooth_passive]
+
+- name: Restart bluetoothd after drop-in change
+  ansible.builtin.systemd:
+    name: bluetooth
+    state: restarted
+  when: bluetooth_dropin.changed
+  tags: [bluetooth, bluetooth_passive]
