@@ -95,6 +95,7 @@
     - { role: kubernetes-control-plane }
     - { role: k3s-cert-renewal }
     - { role: s1screen }
+    - { role: bluetooth }
 
 - name: Kubernetes agent node configuration
   hosts: kubernetes_agent
