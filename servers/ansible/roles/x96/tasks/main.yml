@@ -201,7 +201,7 @@
   failed_when: false  # unit may be absent after package changes
   tags: [x96_tuning]
 
-- name: Mount the X96 library and move Transmission to the SSD
+- name: Mount the USB library and prepare Transmission download directories
   ansible.builtin.import_tasks: storage.yml
   tags: [x96_disks]
 
@@ -493,9 +493,9 @@
     state: started
   tags: [x96_quadlets, gitops]
 
-- name: Create Transmission data dir
+- name: Create Transmission configuration directory
   ansible.builtin.file:
-    path: /var/lib/transmission
+    path: /var/lib/transmission/usb-config
     state: directory
     mode: "0755"
   tags: [x96_transmission, x96_quadlets, gitops]

@@ -1,5 +1,8 @@
 ---
-# Add each torrent in x96_transmission_torrents. Already present = no-op.
+# Add each torrent in x96_transmission_torrents. The infohashes already in the
+# daemon are listed first, so a repeat GitOps run skips present torrents without
+# fetching their .torrent again and cannot add a duplicate. download_dir is
+# passed only for torrents that do not belong in the default /data/downloads.
 - name: Seed listed torrents
   when: not ansible_check_mode
   vars:
@@ -17,7 +20,25 @@
       delay: 5
       until: x96_transmission_session.status == 409
 
-    - name: Add listed torrents
+    - name: List torrents already in Transmission
+      ansible.builtin.uri:
+        url: "{{ x96_transmission_rpc }}"
+        method: POST
+        headers: "{{ x96_transmission_headers }}"
+        body_format: json
+        body:
+          method: torrent-get
+          arguments:
+            fields: [hashString]
+      register: x96_transmission_existing
+      changed_when: false
+      failed_when: x96_transmission_existing.json.result | default('') != 'success'
+
+    - name: Index present torrent infohashes
+      ansible.builtin.set_fact:
+        x96_transmission_present: "{{ x96_transmission_existing.json.arguments.torrents | map(attribute='hashString') | list }}"
+
+    - name: Add torrents that are not present yet
       ansible.builtin.uri:
         url: "{{ x96_transmission_rpc }}"
         method: POST
@@ -25,12 +46,11 @@
         body_format: json
         body:
           method: torrent-add
-          arguments:
-            filename: "{{ item.url }}"
+          arguments: "{{ {'filename': item.url} | combine({'download-dir': item.download_dir} if item.download_dir is defined else {}) }}"
         timeout: 120
-      loop: "{{ x96_transmission_torrents }}"
+      loop: "{{ x96_transmission_torrents | rejectattr('infohash', 'in', x96_transmission_present) | list }}"
       loop_control:
         label: "{{ item.name }}"
       register: x96_transmission_added
       failed_when: x96_transmission_added.json.result | default('') != 'success'
-      changed_when: "'torrent-added' in x96_transmission_added.json.arguments"
+      changed_when: "'torrent-added' in (x96_transmission_added.json.arguments | default({}))"

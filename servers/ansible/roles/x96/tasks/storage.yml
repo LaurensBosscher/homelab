@@ -13,7 +13,7 @@
 
 # A missing USB disk must not abort the rest of the play. The units that need a
 # mount fail on their own and start again once it appears.
-- name: Mount the SSD and the two NTFS drives
+- name: Mount the SSD and the two NTFS sticks
   ansible.posix.mount:
     path: "{{ item.path }}"
     src: "UUID={{ item.uuid }}"
@@ -36,27 +36,36 @@
   ignore_errors: true
   tags: [x96_disks]
 
+- name: Check whether the SSD is mounted
+  ansible.builtin.command: mountpoint -q /srv/ssd
+  register: x96_ssd_mounted
+  changed_when: false
+  failed_when: false
+  tags: [x96_disks]
+
+# The NAS share lives on the SSD. Skipped while the SSD is absent, so the play runs.
 - name: Create the NAS share directory on the SSD
-  ansible.builtin.shell: |
-    set -euo pipefail
-    mountpoint -q /srv/ssd
-    install -d -o {{ x96_user }} -g {{ x96_user }} -m 0755 /srv/ssd/share
-  args:
-    executable: /bin/bash
+  ansible.builtin.command: install -d -o {{ x96_user }} -g {{ x96_user }} -m 0755 /srv/ssd/share
+  when: x96_ssd_mounted.rc == 0
   changed_when: false
   tags: [x96_disks]
 
-# One-time move of Transmission's state and the seeded ISOs off the eMMC. The
-# original stays in /var/lib/transmission until you delete it.
-- name: Copy Transmission state and downloads to the SSD (once)
-  ansible.builtin.shell: |
-    set -euo pipefail
-    mountpoint -q /srv/ssd
-    systemctl stop transmission.service 2>/dev/null || true
-    install -d -m 0755 /srv/ssd/transmission
-    rsync -a /var/lib/transmission/ /srv/ssd/transmission/
-    touch /srv/ssd/transmission/.migrated
-  args:
-    executable: /bin/bash
-    creates: /srv/ssd/transmission/.migrated
+- name: Check each stick is mounted before creating Transmission's subfolders
+  ansible.builtin.command: "mountpoint -q {{ item.host | dirname }}"
+  loop: "{{ x96_transmission_dirs }}"
+  loop_control:
+    label: "{{ item.host }}"
+  register: x96_stick_mounted
+  changed_when: false
+  failed_when: false
+  tags: [x96_disks]
+
+# ntfs3 gives new entries the creator's owner (root), so the owner is set explicitly.
+- name: Create Transmission's subfolders on the sticks
+  ansible.builtin.shell: "mkdir -p {{ item.item.host }} && chown {{ x96_transmission_host_id }}:{{ x96_transmission_host_id }} {{ item.item.host }}"
+  loop: "{{ x96_stick_mounted.results }}"
+  loop_control:
+    label: "{{ item.item.host }}"
+  when: item.rc == 0
+  changed_when: false
   tags: [x96_disks]
