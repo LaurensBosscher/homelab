@@ -55,6 +55,8 @@ spec:
           volumeMounts:
             - name: deps
               mountPath: /deps
+            - name: tmp
+              mountPath: /tmp
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -105,6 +107,8 @@ spec:
             - name: dbus
               mountPath: /run/dbus
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
           securityContext:
             # Runs as root only to reach the host's D-Bus socket (BlueZ).
             runAsUser: 0
@@ -140,6 +144,9 @@ spec:
         - name: deps
           emptyDir:
             sizeLimit: 128Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
         - name: data
           persistentVolumeClaim:
             claimName: climate-sensors-data
