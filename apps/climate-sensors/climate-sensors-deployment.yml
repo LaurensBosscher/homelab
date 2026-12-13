@@ -18,10 +18,9 @@ spec:
         app: climate-sensors
     spec:
       automountServiceAccountToken: false
-      # BlueZ lives on the host's system D-Bus, and the BLE radio is on bazzite.
-      # hostNetwork is needed for the host bus socket only; no pod networking is exposed.
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # BlueZ is reached through the host's D-Bus socket (hostPath), not the network,
+      # so the pod keeps a cluster IP. hostNetwork would give it the LAN address,
+      # which cloudflared on the London nodes cannot route to (502).
       securityContext:
         seccompProfile:
           type: RuntimeDefault
