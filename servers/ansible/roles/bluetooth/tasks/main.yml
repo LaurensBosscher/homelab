@@ -27,3 +27,7 @@
     enabled: true
     state: started
   tags: [bluetooth]
+
+- name: Allow the climate-sensors pod to reach BlueZ
+  ansible.builtin.include_tasks: climate_selinux.yml
+  tags: [bluetooth, climate_selinux]

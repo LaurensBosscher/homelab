@@ -1,0 +1,38 @@
+---
+# Lets the climate-sensors pod (container_t, hostNetwork, host D-Bus socket)
+# reach BlueZ on the host. Narrow allows only: the system bus socket, the
+# system bus, and D-Bus message passing with bluetoothd. Nothing else.
+- name: Check climate_ble SELinux module
+  ansible.builtin.shell: semodule -l | grep -q '^climate_ble'
+  register: climate_ble_module
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  tags: [bluetooth, climate_selinux]
+
+- name: Load climate_ble SELinux module
+  ansible.builtin.copy:
+    dest: /tmp/climate_ble.cil
+    mode: "0600"
+    content: |
+      (allow container_t system_dbusd_var_run_t (sock_file (write getattr open)))
+      (allow container_t system_dbusd_t (unix_stream_socket (connectto)))
+      (allow container_t bluetooth_t (dbus (send_msg acquire_svc)))
+      (allow bluetooth_t container_t (dbus (send_msg)))
+      (allow container_t system_dbusd_t (dbus (send_msg)))
+      (allow system_dbusd_t container_t (dbus (send_msg)))
+  when: climate_ble_module.rc != 0
+  tags: [bluetooth, climate_selinux]
+
+- name: Install climate_ble SELinux module
+  ansible.builtin.command:
+    argv: [semodule, -i, /tmp/climate_ble.cil]
+  when: climate_ble_module.rc != 0
+  changed_when: true
+  tags: [bluetooth, climate_selinux]
+
+- name: Remove climate_ble source file
+  ansible.builtin.file:
+    path: /tmp/climate_ble.cil
+    state: absent
+  tags: [bluetooth, climate_selinux]
