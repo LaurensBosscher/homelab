@@ -66,6 +66,6 @@
   loop: "{{ x96_stick_mounted.results }}"
   loop_control:
     label: "{{ item.item.host }}"
-  when: item.rc == 0
+  when: item.rc == 0 and (x96_transmission_enabled | default(false) | bool)
   changed_when: false
   tags: [x96_disks]

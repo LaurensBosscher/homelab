@@ -118,11 +118,15 @@ x96_disks:
 x96_transmission_dirs:
   - {host: /srv/media/games/transmission, container: /data/downloads}
   - {host: /srv/media/retro/transmission, container: /data/retro}
-# One read-only ROM tree merged from both drives, served to RomM, Samba and NFS.
+# One read-only ROM tree merged from both drives, served to Samba and NFS.
 x96_rom_overlay:
   path: /srv/media/library/roms
   opts: "lowerdir=/srv/media/retro/roms:/srv/media/games/roms,ro,nofail,x-systemd.requires-mounts-for=/srv/media/retro,x-systemd.requires-mounts-for=/srv/media/games"
 
+# Transmission is disabled for now: its quadlet is parked in
+# templates/quadlets-disabled/transmission.container. Move it back to
+# templates/quadlets/ and set this true to re-enable.
+x96_transmission_enabled: false
 # Transmission seeds from the two USB sticks. Units are kB/s (1000 bytes).
 x96_transmission_speed_limit_up: 100000
 x96_transmission_speed_limit_down: 100000
