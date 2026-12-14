@@ -45,6 +45,7 @@ desktop_disable_services:
   - sddm.service
   - gdm.service
   - bazzite-autologin.service
+  - kmsconvt@tty1.service
 desktop_sddm_override: /etc/sddm.conf.d/zz-server-mode.conf
 # Opt-in: blacklist iGPU/dGPU DRM drivers when nothing needs /dev/dri.
 gpu_disable: false
