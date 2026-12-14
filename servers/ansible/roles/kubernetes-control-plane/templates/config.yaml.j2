@@ -30,7 +30,7 @@ tls-san:
 {% endif %}
   - {{ inventory_hostname }}
 
-# Disable bundled components (use the managed Prometheus stack for metrics-server)
+# Disable bundled components (Prometheus/metrics-server chart was removed; metrics-server stays disabled)
 # servicelb (Klipper LB) is unused: all Services are ClusterIP behind
 # Cloudflare Tunnels (no type: LoadBalancer anywhere in the repo).
 disable: [traefik, metrics-server, servicelb]
