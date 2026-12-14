@@ -1,0 +1,37 @@
+---
+- name: Skip Bluetooth on hosts that do not opt in
+  ansible.builtin.meta: end_host
+  when: not (bluetooth_enabled | bool)
+  tags: [bluetooth]
+
+# systemd-rfkill restores the saved block at boot and saves state on change,
+# so unblocking once persists. Wi-Fi keeps its own (blocked) state.
+- name: Read Bluetooth rfkill soft-block state
+  ansible.builtin.command:
+    argv: [rfkill, --noheadings, --output, SOFT, list, bluetooth]
+  register: bluetooth_rfkill
+  changed_when: false
+  check_mode: false
+  tags: [bluetooth]
+
+- name: Unblock the Bluetooth radio
+  ansible.builtin.command:
+    argv: [rfkill, unblock, bluetooth]
+  when: "'blocked' in bluetooth_rfkill.stdout_lines | map('trim') | list"
+  changed_when: true
+  tags: [bluetooth]
+
+- name: Enable and start bluetoothd
+  ansible.builtin.systemd:
+    name: bluetooth
+    enabled: true
+    state: started
+  tags: [bluetooth]
+
+- name: Enable experimental bluetoothd for passive scanning
+  ansible.builtin.include_tasks: passive.yml
+  tags: [bluetooth, bluetooth_passive]
+
+- name: Allow the climate-sensors pod to reach BlueZ
+  ansible.builtin.include_tasks: climate_selinux.yml
+  tags: [bluetooth, climate_selinux]
