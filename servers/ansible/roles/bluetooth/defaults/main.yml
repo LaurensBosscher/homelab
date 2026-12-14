@@ -1,0 +1,4 @@
+---
+# Opt-in per host: unblocks only the Bluetooth radio (Wi-Fi rfkill untouched)
+# and runs bluetoothd so BLE sensor advertisements can be received.
+bluetooth_enabled: false

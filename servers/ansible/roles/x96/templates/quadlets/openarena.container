@@ -1,0 +1,25 @@
+# Image built locally by x96-rebuild-images (files/images/openarena).
+# dedicated 2 sends heartbeats to the Debian wrapper's sv_master1 (dpmaster), listing the server publicly.
+[Container]
+Image=localhost/x96/openarena:13
+Network=games.network
+PublishPort=27960:27960/udp
+Volume=/var/lib/openarena:/var/games/openarena-server:U
+Volume=/etc/quadlets/openarena/server.cfg:/etc/openarena-server/server.cfg:ro
+Exec=+set dedicated 2 +set sv_hostname "{{ x96_game_server_name }}"
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+HealthCmd=["/bin/bash","-lc","grep -qi ':6D38 ' /proc/net/udp"]
+HealthInterval=5m
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
+[Service]
+MemoryMax=512M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target

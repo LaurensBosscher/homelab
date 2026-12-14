@@ -1,0 +1,23 @@
+# Image built locally by x96-rebuild-images (files/images/freeciv).
+[Container]
+Image=localhost/x96/freeciv:13
+Network=games.network
+PublishPort=5556:5556/tcp
+Volume=/var/lib/freeciv:/data:U
+Volume=/etc/quadlets/freeciv/server.serv:/etc/freeciv/server.serv:ro
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+HealthCmd=["/bin/bash","-lc","timeout 3 bash -c '</dev/tcp/127.0.0.1/5556'"]
+HealthInterval=5m
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
+[Service]
+MemoryMax=512M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Managed by Ansible (roles/firewall). Routes the OpenStick's LAN address over
+# USB while the stick answers there; otherwise the stick serves it on Wi-Fi.
+IP={{ firewall_openstick_lan_ip }}
+USB={{ firewall_openstick_usb_interface }}
+LAN={{ firewall_lan_interface }}
+if ping -c1 -W2 -I "$USB" {{ firewall_openstick_usb_ip }} >/dev/null 2>&1 ||
+   ping -c1 -W2 -I "$USB" {{ firewall_openstick_usb_ip }} >/dev/null 2>&1; then
+  ip neigh show proxy dev "$LAN" | grep -q "^$IP " || echo "stick up on USB: proxying $IP"
+  ip route replace "$IP/32" dev "$USB" metric 50
+  ip neigh replace proxy "$IP" dev "$LAN"
+else
+  ip neigh del proxy "$IP" dev "$LAN" 2>/dev/null && echo "stick down on USB: released $IP"
+  ip route del "$IP/32" dev "$USB" metric 50 2>/dev/null
+fi
+exit 0

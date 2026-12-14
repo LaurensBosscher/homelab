@@ -1,0 +1,5 @@
+# Managed by Ansible (roles/x96). Read at start by freeciv-server --read.
+metamessage "{{ x96_game_server_name }}: community Freeciv server"
+set minplayers 2
+set timeout 120
+set autosaves "TURN|QUITIDLE|INTERRUPT"

@@ -1,0 +1,825 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pulumi
+import pulumi_cloudflare as cloudflare
+
+from homelab_cloudflare.dns_delete import install_dns_delete_workaround
+from homelab_cloudflare.helpers import CLOUDFLARE_AUTO, resource_opts
+
+
+@dataclass(frozen=True, slots=True)
+class DnsRecords:
+    by_logical_name: dict[str, cloudflare.DnsRecord]
+
+
+def create_dns_records(*, zone_ids: dict[str, pulumi.Input[str]]) -> DnsRecords:
+    install_dns_delete_workaround()
+    by_logical: dict[str, cloudflare.DnsRecord] = {}
+    # Apex + www for bosscher.ch are Worker custom domains from
+    # cloudflare/resume (wrangler). Keep them out of Pulumi.
+
+    by_logical["dns-bosscher-ch-cname-aiostreams-bosscher-ch-eb48eed3"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-aiostreams-bosscher-ch-eb48eed3",
+            zone_id=zone_ids["bosscher.ch"],
+            name="aiostreams.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/eb48eed3879e680392762e892eca77f0",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-argocd-bosscher-ch-888f3136"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-argocd-bosscher-ch-888f3136",
+            zone_id=zone_ids["bosscher.ch"],
+            name="argocd.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/888f313651ff96520a4ac3c1374d35cd",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-audiobookshelf-bosscher-ch-8bab70f2"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-audiobookshelf-bosscher-ch-8bab70f2",
+            zone_id=zone_ids["bosscher.ch"],
+            name="audiobookshelf.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/8bab70f263fcaf5955a843cc793500af",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-bentopdf-bosscher-ch-2382c1de"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-bentopdf-bosscher-ch-2382c1de",
+            zone_id=zone_ids["bosscher.ch"],
+            name="bentopdf.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/2382c1de9270cc38958415e69f8467d5",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-beszel-bosscher-ch-d70483af"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-beszel-bosscher-ch-d70483af",
+            zone_id=zone_ids["bosscher.ch"],
+            name="beszel.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/d70483afd4771136faf96d32aecd01d8",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-beszel-openstick-bosscher-ch-cd48de0b"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-beszel-openstick-bosscher-ch-cd48de0b",
+            zone_id=zone_ids["bosscher.ch"],
+            name="beszel_openstick.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="9ec2e211-3f7b-4664-b720-29d02010af13.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/cd48de0bfd93b027fe5588f0b4db4c07",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-bookshelf-bosscher-ch-4becfdeb"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-bookshelf-bosscher-ch-4becfdeb",
+            zone_id=zone_ids["bosscher.ch"],
+            name="bookshelf.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/4becfdeb9e5e738e3e123bbe6051ecbd",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-calibre-web-bosscher-ch-f64aa11d"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-calibre-web-bosscher-ch-f64aa11d",
+            zone_id=zone_ids["bosscher.ch"],
+            name="calibre-web.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/f64aa11d4a95bf7e3765ce6c3481f412",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-dozzle-openstick-bosscher-ch-ef0ba1da"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-dozzle-openstick-bosscher-ch-ef0ba1da",
+            zone_id=zone_ids["bosscher.ch"],
+            name="dozzle_openstick.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="9ec2e211-3f7b-4664-b720-29d02010af13.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/ef0ba1dabdb38b05320fd1055e3b83f6",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-fusion-bosscher-ch-2e31b4e1"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-fusion-bosscher-ch-2e31b4e1",
+            zone_id=zone_ids["bosscher.ch"],
+            name="fusion.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/2e31b4e177490c28384aefac8e67a685",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-gatus-bosscher-ch-3411fc95"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-gatus-bosscher-ch-3411fc95",
+            zone_id=zone_ids["bosscher.ch"],
+            name="gatus.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/3411fc95d09a84831dbe0d416c8e3cea",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-gatus-openstick-bosscher-ch-fb3ee5a9"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-gatus-openstick-bosscher-ch-fb3ee5a9",
+            zone_id=zone_ids["bosscher.ch"],
+            name="gatus_openstick.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="9ec2e211-3f7b-4664-b720-29d02010af13.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/fb3ee5a9a4d202c9ac92fc92521ae34d",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-home-bosscher-ch-94998f9e"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-home-bosscher-ch-94998f9e",
+            zone_id=zone_ids["bosscher.ch"],
+            name="home.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/94998f9eeb00fe53ddadaf084e44c573",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-it-tools-bosscher-ch-ddaee577"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-it-tools-bosscher-ch-ddaee577",
+            zone_id=zone_ids["bosscher.ch"],
+            name="it-tools.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/ddaee577caaf398e96902ceb9c5da0cf",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-kite-bosscher-ch-46fc0d97"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-kite-bosscher-ch-46fc0d97",
+            zone_id=zone_ids["bosscher.ch"],
+            name="kite.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/46fc0d975f9e082255636eca9af24d45",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-listenarr-bosscher-ch-248bd7fc"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-listenarr-bosscher-ch-248bd7fc",
+            zone_id=zone_ids["bosscher.ch"],
+            name="listenarr.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/248bd7fc3f6405e8ee930ac8f0944dea",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-prowlarr-bosscher-ch-e739992a"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-prowlarr-bosscher-ch-e739992a",
+            zone_id=zone_ids["bosscher.ch"],
+            name="prowlarr.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/e739992a6bb7f5c0f5826266dbb9b03e",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-qbittorrent-bosscher-ch-47377d22"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-qbittorrent-bosscher-ch-47377d22",
+            zone_id=zone_ids["bosscher.ch"],
+            name="qbittorrent.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/47377d2255f6e86ced38139db7270a4b",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-questarr-bosscher-ch-2376cff4"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-questarr-bosscher-ch-2376cff4",
+            zone_id=zone_ids["bosscher.ch"],
+            name="questarr.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/2376cff41c388fe308ff18dc2a25023f",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-rdt-client-bosscher-ch-59fd764a"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-rdt-client-bosscher-ch-59fd764a",
+            zone_id=zone_ids["bosscher.ch"],
+            name="rdt-client.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/59fd764a1e153c0c623d08b1e3c932b5",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-redlib-bosscher-ch-80f36bad"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-redlib-bosscher-ch-80f36bad",
+            zone_id=zone_ids["bosscher.ch"],
+            name="redlib.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/80f36bade1d2601ec53f3c21d426c851",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-shelfarr-bosscher-ch-29e0e792"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-shelfarr-bosscher-ch-29e0e792",
+            zone_id=zone_ids["bosscher.ch"],
+            name="shelfarr.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/29e0e79206021ef2eb022d9830b47250",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-shiori-bosscher-ch-00e3c116"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-shiori-bosscher-ch-00e3c116",
+            zone_id=zone_ids["bosscher.ch"],
+            name="shiori.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/00e3c1167dcb2915f01df282154b371a",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-ssh-openstick-bosscher-ch-940a7fdc"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-ssh-openstick-bosscher-ch-940a7fdc",
+            zone_id=zone_ids["bosscher.ch"],
+            name="ssh_openstick.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="9ec2e211-3f7b-4664-b720-29d02010af13.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/940a7fdcd80c2cf15e9d30130f9c85ad",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-wanderer-bosscher-ch-e3ca1c4a"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-wanderer-bosscher-ch-e3ca1c4a",
+            zone_id=zone_ids["bosscher.ch"],
+            name="wanderer.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/e3ca1c4a04fde8239bef2353e26a6ebc",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-your-spotify-api-bosscher-ch-3ef70019"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-your-spotify-api-bosscher-ch-3ef70019",
+            zone_id=zone_ids["bosscher.ch"],
+            name="your-spotify-api.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/3ef70019570294f15f02e85610633d3b",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-cname-your-spotify-bosscher-ch-6167bedb"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-cname-your-spotify-bosscher-ch-6167bedb",
+            zone_id=zone_ids["bosscher.ch"],
+            name="your-spotify.bosscher.ch",
+            type="CNAME",
+            ttl=CLOUDFLARE_AUTO,
+            content="74c090cd-5046-4cb3-9b9f-43f013822d1c.cfargotunnel.com",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/6167bedbaeff537c9769c2f717672f6a",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-mx-bosscher-ch-e97d72e8"] = cloudflare.DnsRecord(
+        "dns-bosscher-ch-mx-bosscher-ch-e97d72e8",
+        zone_id=zone_ids["bosscher.ch"],
+        name="bosscher.ch",
+        type="MX",
+        ttl=3600.0,
+        content="alt3.aspmx.l.google.com",
+        priority=10,
+        opts=resource_opts(
+            import_id="e32ce9cb10fafea8ee531b713afdcc10/e97d72e8fba452fdc2183b918dd2b73e",
+            ignore_changes=["tags", "meta", "proxiable"],
+        ),
+    )
+
+    by_logical["dns-bosscher-ch-mx-bosscher-ch-547286b8"] = cloudflare.DnsRecord(
+        "dns-bosscher-ch-mx-bosscher-ch-547286b8",
+        zone_id=zone_ids["bosscher.ch"],
+        name="bosscher.ch",
+        type="MX",
+        ttl=3600.0,
+        content="aspmx.l.google.com",
+        priority=1,
+        opts=resource_opts(
+            import_id="e32ce9cb10fafea8ee531b713afdcc10/547286b8a832ee27f3c512a63dee4b7f",
+            ignore_changes=["tags", "meta", "proxiable"],
+        ),
+    )
+
+    by_logical["dns-bosscher-ch-mx-bosscher-ch-82770cb0"] = cloudflare.DnsRecord(
+        "dns-bosscher-ch-mx-bosscher-ch-82770cb0",
+        zone_id=zone_ids["bosscher.ch"],
+        name="bosscher.ch",
+        type="MX",
+        ttl=3600.0,
+        content="alt2.aspmx.l.google.com",
+        priority=5,
+        opts=resource_opts(
+            import_id="e32ce9cb10fafea8ee531b713afdcc10/82770cb0c1c08c75f14e2a4b03422479",
+            ignore_changes=["tags", "meta", "proxiable"],
+        ),
+    )
+
+    by_logical["dns-bosscher-ch-mx-bosscher-ch-47609206"] = cloudflare.DnsRecord(
+        "dns-bosscher-ch-mx-bosscher-ch-47609206",
+        zone_id=zone_ids["bosscher.ch"],
+        name="bosscher.ch",
+        type="MX",
+        ttl=3600.0,
+        content="alt1.aspmx.l.google.com",
+        priority=5,
+        opts=resource_opts(
+            import_id="e32ce9cb10fafea8ee531b713afdcc10/47609206a15a8a29b70bcaef5f1fdef8",
+            ignore_changes=["tags", "meta", "proxiable"],
+        ),
+    )
+
+    by_logical["dns-bosscher-ch-mx-bosscher-ch-212b3170"] = cloudflare.DnsRecord(
+        "dns-bosscher-ch-mx-bosscher-ch-212b3170",
+        zone_id=zone_ids["bosscher.ch"],
+        name="bosscher.ch",
+        type="MX",
+        ttl=3600.0,
+        content="alt4.aspmx.l.google.com",
+        priority=10,
+        opts=resource_opts(
+            import_id="e32ce9cb10fafea8ee531b713afdcc10/212b3170827f67301c62feb80c064f42",
+            ignore_changes=["tags", "meta", "proxiable"],
+        ),
+    )
+
+    by_logical["dns-bosscher-ch-txt-bosscher-ch-1a182776"] = cloudflare.DnsRecord(
+        "dns-bosscher-ch-txt-bosscher-ch-1a182776",
+        zone_id=zone_ids["bosscher.ch"],
+        name="bosscher.ch",
+        type="TXT",
+        ttl=3600.0,
+        content='"v=spf1 include:_spf.google.com -all"',
+        opts=resource_opts(
+            import_id="e32ce9cb10fafea8ee531b713afdcc10/1a18277637671e2f2d95f8a23166e685",
+            ignore_changes=["tags", "meta", "proxiable"],
+        ),
+    )
+
+    by_logical["dns-bosscher-ch-txt-bosscher-ch-dad94f5e"] = cloudflare.DnsRecord(
+        "dns-bosscher-ch-txt-bosscher-ch-dad94f5e",
+        zone_id=zone_ids["bosscher.ch"],
+        name="bosscher.ch",
+        type="TXT",
+        ttl=3600.0,
+        content='"google-site-verification=IazzZBMjPprsjeE9Pv16bX7z0FXmVFjj0Lw9RQ7eP0A"',
+        opts=resource_opts(
+            import_id="e32ce9cb10fafea8ee531b713afdcc10/dad94f5e9cb9595a48c0b85e2ce2957d",
+            ignore_changes=["tags", "meta", "proxiable"],
+        ),
+    )
+
+    by_logical["dns-bosscher-ch-txt-dmarc-bosscher-ch-bb26c997"] = cloudflare.DnsRecord(
+        "dns-bosscher-ch-txt-dmarc-bosscher-ch-bb26c997",
+        zone_id=zone_ids["bosscher.ch"],
+        name="_dmarc.bosscher.ch",
+        type="TXT",
+        ttl=CLOUDFLARE_AUTO,
+        content=(
+            '"v=DMARC1; p=reject; adkim=s; aspf=s; pct=100; '
+            'rua=mailto:c278262b3c094b65baa2b45a0db51051@dmarc-reports.cloudflare.net;"'
+        ),
+        opts=resource_opts(
+            import_id="e32ce9cb10fafea8ee531b713afdcc10/bb26c997373ed0cf160cffe0ce8cf589",
+            ignore_changes=["tags", "meta", "proxiable"],
+        ),
+    )
+
+    by_logical["dns-bosscher-ch-txt-google-domainkey-bosscher-ch-10dc05ea"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-txt-google-domainkey-bosscher-ch-10dc05ea",
+            zone_id=zone_ids["bosscher.ch"],
+            name="google._domainkey.bosscher.ch",
+            type="TXT",
+            ttl=CLOUDFLARE_AUTO,
+            content='"v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDBtbbVYxKj9ItpoiTeA2RfyJaRyo1UayyfKG3zkPe8xM8U120d+JYA5Oid8wsnG7H5e/pwzq4OcJqvAn/kIsIeP9InrQevX08jnNmziXoLNcQAv0F7jrnaucXXNExMVknhayvhPiRscrDr+Q2cYSmBnbXRLmclpuzB4fwsTzsPGwIDAQAB"',
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/10dc05eafbe3d5ce5296863f839eafec",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-aaaa-bookmarks-bosscher-ch-48751173"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-aaaa-bookmarks-bosscher-ch-48751173",
+            zone_id=zone_ids["bosscher.ch"],
+            name="bookmarks.bosscher.ch",
+            type="AAAA",
+            ttl=CLOUDFLARE_AUTO,
+            content="100::",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/4875117322f34f123f24a97935a9ddc4",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-aaaa-collection-bosscher-ch-d10419c8"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-aaaa-collection-bosscher-ch-d10419c8",
+            zone_id=zone_ids["bosscher.ch"],
+            name="collection.bosscher.ch",
+            type="AAAA",
+            ttl=CLOUDFLARE_AUTO,
+            content="100::",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/d10419c885960d8b5dba1c8ff582fdc5",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-aaaa-hikes-bosscher-ch-4ab299ae"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-aaaa-hikes-bosscher-ch-4ab299ae",
+            zone_id=zone_ids["bosscher.ch"],
+            name="hikes.bosscher.ch",
+            type="AAAA",
+            ttl=CLOUDFLARE_AUTO,
+            content="100::",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/4ab299ae2c9151232b40842d42eb8d73",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-aaaa-portfolio-bosscher-ch-0b3f12b5"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-aaaa-portfolio-bosscher-ch-0b3f12b5",
+            zone_id=zone_ids["bosscher.ch"],
+            name="portfolio.bosscher.ch",
+            type="AAAA",
+            ttl=CLOUDFLARE_AUTO,
+            content="100::",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/0b3f12b5b41317bba4b34b00790e8386",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-bosscher-ch-aaaa-weekend-bosscher-ch-71c489dd"] = (
+        cloudflare.DnsRecord(
+            "dns-bosscher-ch-aaaa-weekend-bosscher-ch-71c489dd",
+            zone_id=zone_ids["bosscher.ch"],
+            name="weekend.bosscher.ch",
+            type="AAAA",
+            ttl=CLOUDFLARE_AUTO,
+            content="100::",
+            proxied=True,
+            opts=resource_opts(
+                import_id="e32ce9cb10fafea8ee531b713afdcc10/71c489ddbde81441e4fa8c4e74e59cee",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-laurensbosscher-nl-a-direct-laurensbosscher-nl-491104b4"] = (
+        cloudflare.DnsRecord(
+            "dns-laurensbosscher-nl-a-direct-laurensbosscher-nl-491104b4",
+            zone_id=zone_ids["laurensbosscher.nl"],
+            name="direct.laurensbosscher.nl",
+            type="A",
+            ttl=CLOUDFLARE_AUTO,
+            content="198.23.133.157",
+            proxied=True,
+            opts=resource_opts(
+                import_id="80109e07e6038846aa25d17367211948/491104b44d496505b5774256373855c9",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-laurensbosscher-nl-a-star-laurensbosscher-nl-898bd583"] = (
+        cloudflare.DnsRecord(
+            "dns-laurensbosscher-nl-a-star-laurensbosscher-nl-898bd583",
+            zone_id=zone_ids["laurensbosscher.nl"],
+            name="*.laurensbosscher.nl",
+            type="A",
+            ttl=CLOUDFLARE_AUTO,
+            content="198.23.133.157",
+            proxied=True,
+            opts=resource_opts(
+                import_id="80109e07e6038846aa25d17367211948/898bd583a712696ddab09021283dfe05",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    # Apex + www for laurensbosscher.nl are Worker custom domains from
+    # cloudflare/resume (wrangler). Keep them out of Pulumi.
+
+    by_logical["dns-laurensbosscher-nl-mx-laurensbosscher-nl-7a467b7c"] = (
+        cloudflare.DnsRecord(
+            "dns-laurensbosscher-nl-mx-laurensbosscher-nl-7a467b7c",
+            zone_id=zone_ids["laurensbosscher.nl"],
+            name="laurensbosscher.nl",
+            type="MX",
+            ttl=CLOUDFLARE_AUTO,
+            content="aspmx3.googlemail.com",
+            priority=10,
+            opts=resource_opts(
+                import_id="80109e07e6038846aa25d17367211948/7a467b7cae8d0ff17391cb9cf4b86eeb",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-laurensbosscher-nl-mx-laurensbosscher-nl-1758d655"] = (
+        cloudflare.DnsRecord(
+            "dns-laurensbosscher-nl-mx-laurensbosscher-nl-1758d655",
+            zone_id=zone_ids["laurensbosscher.nl"],
+            name="laurensbosscher.nl",
+            type="MX",
+            ttl=CLOUDFLARE_AUTO,
+            content="aspmx2.googlemail.com",
+            priority=10,
+            opts=resource_opts(
+                import_id="80109e07e6038846aa25d17367211948/1758d655268afd0642269c86ff4834b3",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-laurensbosscher-nl-mx-laurensbosscher-nl-83de0cfc"] = (
+        cloudflare.DnsRecord(
+            "dns-laurensbosscher-nl-mx-laurensbosscher-nl-83de0cfc",
+            zone_id=zone_ids["laurensbosscher.nl"],
+            name="laurensbosscher.nl",
+            type="MX",
+            ttl=CLOUDFLARE_AUTO,
+            content="aspmx.l.google.com",
+            priority=1,
+            opts=resource_opts(
+                import_id="80109e07e6038846aa25d17367211948/83de0cfc7c71a2116367ccde866b59e8",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-laurensbosscher-nl-mx-laurensbosscher-nl-dfb84fdf"] = (
+        cloudflare.DnsRecord(
+            "dns-laurensbosscher-nl-mx-laurensbosscher-nl-dfb84fdf",
+            zone_id=zone_ids["laurensbosscher.nl"],
+            name="laurensbosscher.nl",
+            type="MX",
+            ttl=CLOUDFLARE_AUTO,
+            content="alt2.aspmx.l.google.com",
+            priority=5,
+            opts=resource_opts(
+                import_id="80109e07e6038846aa25d17367211948/dfb84fdf08ae22517eeca68e58bf5dbb",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-laurensbosscher-nl-mx-laurensbosscher-nl-87ffd52e"] = (
+        cloudflare.DnsRecord(
+            "dns-laurensbosscher-nl-mx-laurensbosscher-nl-87ffd52e",
+            zone_id=zone_ids["laurensbosscher.nl"],
+            name="laurensbosscher.nl",
+            type="MX",
+            ttl=CLOUDFLARE_AUTO,
+            content="alt1.aspmx.l.google.com",
+            priority=5,
+            opts=resource_opts(
+                import_id="80109e07e6038846aa25d17367211948/87ffd52e09f3efd84aa6d01a77f87b9b",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical["dns-laurensbosscher-nl-txt-dmarc-laurensbosscher-nl-e20753b3"] = (
+        cloudflare.DnsRecord(
+            "dns-laurensbosscher-nl-txt-dmarc-laurensbosscher-nl-e20753b3",
+            zone_id=zone_ids["laurensbosscher.nl"],
+            name="_dmarc.laurensbosscher.nl",
+            type="TXT",
+            ttl=CLOUDFLARE_AUTO,
+            content=(
+                "v=DMARC1; p=reject; adkim=s; aspf=s; pct=100; "
+                "rua=mailto:308afe0d93e04d63948cd70eb6af15ab@dmarc-reports.cloudflare.net;"
+            ),
+            opts=resource_opts(
+                import_id="80109e07e6038846aa25d17367211948/e20753b3d67d812937df0aa32733a757",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    by_logical[
+        "dns-laurensbosscher-nl-txt-google-domainkey-laurensbosscher-nl-4e94351d"
+    ] = cloudflare.DnsRecord(
+        "dns-laurensbosscher-nl-txt-google-domainkey-laurensbosscher-nl-4e94351d",
+        zone_id=zone_ids["laurensbosscher.nl"],
+        name="google._domainkey.laurensbosscher.nl",
+        type="TXT",
+        ttl=CLOUDFLARE_AUTO,
+        content="v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDBtbbVYxKj9ItpoiTeA2RfyJaRyo1UayyfKG3zkPe8xM8U120d+JYA5Oid8wsnG7H5e/pwzq4OcJqvAn/kIsIeP9InrQevX08jnNmziXoLNcQAv0F7jrnaucXXNExMVknhayvhPiRscrDr+Q2cYSmBnbXRLmclpuzB4fwsTzsPGwIDAQAB",
+        opts=resource_opts(
+            import_id="80109e07e6038846aa25d17367211948/4e94351d5d9f8fcf5efaec1af28b8988",
+            ignore_changes=["tags", "meta", "proxiable"],
+        ),
+    )
+
+    by_logical["dns-laurensbosscher-nl-txt-laurensbosscher-nl-0efa3ed1"] = (
+        cloudflare.DnsRecord(
+            "dns-laurensbosscher-nl-txt-laurensbosscher-nl-0efa3ed1",
+            zone_id=zone_ids["laurensbosscher.nl"],
+            name="laurensbosscher.nl",
+            type="TXT",
+            ttl=CLOUDFLARE_AUTO,
+            content="v=spf1 include:_spf.google.com -all",
+            opts=resource_opts(
+                import_id="80109e07e6038846aa25d17367211948/0efa3ed1932b9134204d16c0be9ca8bb",
+                ignore_changes=["tags", "meta", "proxiable"],
+            ),
+        )
+    )
+
+    return DnsRecords(by_logical_name=by_logical)

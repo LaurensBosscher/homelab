@@ -28,13 +28,13 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: city
+                  - key: kubernetes.io/hostname
                     operator: In
                     values:
-                      - zurich
+                      - bazzite
       containers:
         - name: listenarr
-          image: ghcr.io/listenarrs/listenarr:canary-1.1.1
+          image: ghcr.io/listenarrs/listenarr:canary-1.11.3
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -86,5 +86,5 @@ spec:
             claimName: listenarr-data
         - name: downloads
           hostPath:
-            path: /mnt/downloads/
+            path: /mnt/data/downloads/
             type: DirectoryOrCreate

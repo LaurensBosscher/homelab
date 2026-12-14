@@ -1,0 +1,113 @@
+---
+# Serialized maintenance reboot for the London agents (K8S-19 / review item 10).
+#
+# The weekly per-host timers are switched off for these hosts
+# (group_vars/kubernetes_agent.yml: security_reboot_enabled false): a 20-minute
+# RandomizedDelaySec still lets both agents reboot inside the same window and
+# take the only workers NotReady together. This play is the reboot path
+# instead. serial: 1 finishes node N, including its Ready wait, before Ansible
+# connects to node N+1, so at most one agent is down at a time.
+#
+# Ready signal: London agents are k3s agents and hold no admin kubeconfig. The
+# control plane does, so the wait delegates `k3s kubectl get node` there and
+# accepts only Ready=True. SSH returning (what ansible.builtin.reboot waits
+# for) is not enough: k3s-agent can be up while CRI/CNI is still initialising
+# and the node is still NotReady.
+#
+# Run from the admin workstation in the weekly window, with the same key and
+# inventory site.yml uses:
+#   uv run ansible-playbook -i hosts.ini london-maintenance.yml -u root \
+#     --private-key ~/.ssh/id_rsa_kubernetes
+
+- name: Serialized maintenance reboot for London agents
+  hosts: kubernetes_agent
+  serial: 1
+  # Without this, a failed node-1 batch leaves Ansible free to start node 2;
+  # a failed Ready wait must stop the whole window instead.
+  any_errors_fatal: true
+  become: true
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+    maintenance_control_plane: "{{ groups['kubernetes_control_plane'][0] }}"
+    maintenance_ready_retries: 60
+    maintenance_ready_delay: 10
+  tasks:
+    - name: Read the Ready condition of every London agent from the control plane
+      ansible.builtin.command:
+        argv:
+          - k3s
+          - kubectl
+          - get
+          - nodes
+          - -o
+          - >-
+            jsonpath={range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}
+      delegate_to: "{{ maintenance_control_plane }}"
+      register: london_nodes_ready
+      changed_when: false
+      failed_when: false
+
+    - name: Refuse to start while any London agent is already NotReady
+      ansible.builtin.assert:
+        that:
+          - london_nodes_ready.rc | default(1) == 0
+          - (item ~ '=True') in (london_nodes_ready.stdout | default(''))
+        fail_msg: >-
+          The control plane did not confirm {{ item }} is Ready
+          (rc={{ london_nodes_ready.rc | default('unreachable') }});
+          refusing to reboot another agent on top of an unhealthy cluster.
+          Output: {{ london_nodes_ready.stdout | default('') }}
+          {{ london_nodes_ready.stderr | default('') }}
+      loop: "{{ groups['kubernetes_agent'] }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Check for the /boot cleanup script
+      ansible.builtin.stat:
+        path: /usr/local/sbin/homelab-boot-cleanup
+      register: maintenance_boot_cleanup
+
+    - name: Reclaim /boot before deciding on a reboot
+      ansible.builtin.command: /usr/local/sbin/homelab-boot-cleanup
+      when: maintenance_boot_cleanup.stat.exists
+      changed_when: true
+
+    - name: Check whether a kernel or systemd update needs a reboot
+      ansible.builtin.command: needs-restarting -r
+      register: maintenance_needs_restarting
+      changed_when: false
+      failed_when: false
+
+    - name: Require needs-restarting so the reboot decision is real
+      ansible.builtin.assert:
+        that:
+          - maintenance_needs_restarting.rc in [0, 1]
+        fail_msg: >-
+          needs-restarting exited {{ maintenance_needs_restarting.rc }} on
+          {{ inventory_hostname }}; cannot decide whether a reboot is needed.
+
+    - name: Reboot and wait for Ready before the next node
+      when: maintenance_needs_restarting.rc == 1
+      block:
+        - name: Reboot {{ inventory_hostname }}
+          ansible.builtin.reboot:
+            reboot_timeout: 900
+            connect_timeout: 60
+            msg: "Serialized maintenance reboot (security updates)"
+
+        - name: Wait until {{ inventory_hostname }} is Ready in the cluster
+          ansible.builtin.command:
+            argv:
+              - k3s
+              - kubectl
+              - get
+              - node
+              - "{{ inventory_hostname }}"
+              - -o
+              - jsonpath={.status.conditions[?(@.type=="Ready")].status}
+          delegate_to: "{{ maintenance_control_plane }}"
+          register: maintenance_node_ready
+          until: maintenance_node_ready.stdout == 'True'
+          retries: "{{ maintenance_ready_retries }}"
+          delay: "{{ maintenance_ready_delay }}"
+          changed_when: false

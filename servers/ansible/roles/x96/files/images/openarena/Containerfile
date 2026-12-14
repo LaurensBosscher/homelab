@@ -1,0 +1,9 @@
+# OpenArena dedicated server (ioquake3) from Debian packages. Rebuilt weekly by x96-rebuild-images.
+FROM docker.io/library/debian:13-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openarena-server \
+ && rm -rf /var/lib/apt/lists/*
+USER Debian-openarena
+WORKDIR /var/games/openarena-server
+EXPOSE 27960/udp
+ENTRYPOINT ["/usr/games/openarena-server", "+set", "com_homepath", "server.oa", "+exec", "etc/openarena-server/server.cfg"]

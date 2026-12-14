@@ -28,15 +28,18 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: region
+                  - key: kubernetes.io/hostname
                     operator: In
                     values:
-                      - us
+                      - bazzite
       containers:
         - name: wealthfolio
           image: wealthfolio/wealthfolio:3.6.1
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
             readOnlyRootFilesystem: true
           ports:
             - name: http

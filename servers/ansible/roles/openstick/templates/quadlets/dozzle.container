@@ -1,0 +1,30 @@
+[Container]
+Image=docker.io/amir20/dozzle:v11.6.2
+PublishPort=8888:8080
+Volume=/run/podman/podman.sock:/var/run/docker.sock:ro
+# Native login. The users file is host-only and lives in /data; the role fails
+# closed if it is missing, empty or not a supported bcrypt database.
+Volume=/opt/stack/dozzle:/data
+Environment=DOZZLE_LEVEL=info
+Environment=DOZZLE_NO_ANALYTICS=1
+Environment=DOZZLE_AUTH_PROVIDER=simple
+# The rootful Podman socket is root-equivalent; do not add UI actions or shells.
+Environment=DOZZLE_ENABLE_ACTIONS=false
+Environment=DOZZLE_ENABLE_SHELL=false
+
+HealthCmd=["/dozzle","healthcheck"]
+HealthInterval=5m
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
+[Service]
+Environment=NETAVARK_FW=iptables
+MemoryMax=200M
+RestartSec=5s
+LogRateLimitIntervalSec=30
+LogRateLimitBurst=300
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

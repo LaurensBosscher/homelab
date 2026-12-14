@@ -16,34 +16,57 @@
         masked: true
       ignore_errors: true
 
+    # ansible_host is Tailscale (100.x) for SSH — do not treat it as a WAN peer.
+    # WAN identity comes from fact-derived cluster_network_ip and/or inventory cluster_wan_ip.
     - name: Build dynamic allowlists from inventory
+      vars:
+        firewall_node_hosts: "{{ (groups['kubernetes_control_plane'] | default([])) + (groups['kubernetes_agent'] | default([])) }}"
+        firewall_control_plane_hosts: "{{ groups['kubernetes_control_plane'] | default([]) }}"
       ansible.builtin.set_fact:
         firewall_cluster_network_ips: >-
-          {{ ((groups['kubernetes_control_plane'] | default([])) + (groups['kubernetes_agent'] | default([])))
-             | map('extract', hostvars, 'cluster_network_ip')
-             | select('defined')
+          {{ (
+               (firewall_node_hosts | map('extract', hostvars, 'cluster_network_ip') | select('defined') | list)
+               + (firewall_node_hosts | map('extract', hostvars, 'cluster_wan_ip') | select('defined') | list)
+               + (firewall_extra_peer_ips | default([]))
+             )
+             | unique
+             | list }}
+        # Flannel WireGuard peers must allow the IP other nodes observe on the wire.
+        # For public VPS nodes this matches cluster_network_ip/cluster_wan_ip.
+        # For NAT/home nodes set cluster_wan_ip / firewall_extra_peer_ips to the public IP.
+        firewall_flannel_peer_ips: >-
+          {{ (
+               (firewall_node_hosts | map('extract', hostvars, 'cluster_network_ip') | select('defined') | list)
+               + (firewall_node_hosts | map('extract', hostvars, 'cluster_wan_ip') | select('defined') | list)
+               + (firewall_extra_peer_ips | default([]))
+             )
              | unique
              | list }}
         firewall_k3s_api_allowed_ips: >-
-          {{ ((groups['kubernetes_control_plane'] | default([])) + (groups['kubernetes_agent'] | default([])))
-             | map('extract', hostvars, 'cluster_network_ip')
-             | select('defined')
-             | list
-             + (firewall_k3s_api_extra_allowed_ips | default([]))
+          {{ (
+               (firewall_node_hosts | map('extract', hostvars, 'cluster_network_ip') | select('defined') | list)
+               + (firewall_node_hosts | map('extract', hostvars, 'cluster_wan_ip') | select('defined') | list)
+               + (firewall_extra_peer_ips | default([]))
+               + (firewall_k3s_api_extra_allowed_ips | default([]))
+             )
              | unique
              | list }}
         firewall_control_plane_network_ips: >-
-          {{ (groups['kubernetes_control_plane'] | default([]))
-             | map('extract', hostvars, 'cluster_network_ip')
-             | select('defined')
+          {{ (
+               (firewall_control_plane_hosts | map('extract', hostvars, 'cluster_network_ip') | select('defined') | list)
+               + (firewall_control_plane_hosts | map('extract', hostvars, 'cluster_wan_ip') | select('defined') | list)
+             )
              | unique
              | list }}
       tags: [firewall]
 
+    # Fedora/Atomic images (Bazzite reports os_family "Bazzite") load
+    # /etc/sysconfig/nftables.conf via nftables.service; writing
+    # /etc/nftables.conf there starts the unit with zero rules loaded.
     - name: Deploy nftables configuration from template
       ansible.builtin.template:
         src: nftables.conf.j2
-        dest: "{{ '/etc/sysconfig/nftables.conf' if ansible_facts.os_family == 'RedHat' else '/etc/nftables.conf' }}"
+        dest: "{{ '/etc/sysconfig/nftables.conf' if ansible_facts.os_family in ['RedHat', 'Bazzite'] else '/etc/nftables.conf' }}"
         owner: root
         group: root
         mode: "0644"
@@ -57,3 +80,54 @@
         enabled: true
         state: started
       tags: [firewall, persistence]
+
+    # A started unit with an empty ruleset is the failure mode this guards:
+    # fail loudly instead of leaving the host unfiltered.
+    - name: Verify the homelab table is loaded
+      ansible.builtin.command: nft list table inet homelab
+      changed_when: false
+      tags: [firewall, persistence]
+
+    # The stick's usb0 is static (NM shared mode rejected routed traffic), so
+    # this end no longer gets a DHCP lease from it.
+    - name: Read OpenStick USB connection
+      ansible.builtin.shell: >-
+        c=$(nmcli -g GENERAL.CONNECTION device show {{ firewall_openstick_usb_interface }}) &&
+        echo "$c" && nmcli -g ipv4.method connection show "$c"
+      register: firewall_openstick_usb_conn
+      changed_when: false
+      when: firewall_openstick_backup | default(false)
+      tags: [firewall, openstick_uplink]
+
+    - name: Give the OpenStick USB link a static address
+      ansible.builtin.command:
+        argv: [sh, -c, 'nmcli connection modify "$1" ipv4.method manual ipv4.addresses 192.168.5.242/24 ipv4.never-default yes && nmcli device reapply "$2"', _,
+               "{{ firewall_openstick_usb_conn.stdout_lines[0] }}", "{{ firewall_openstick_usb_interface }}"]
+      when:
+        - firewall_openstick_backup | default(false)
+        - firewall_openstick_usb_conn.stdout_lines[1] != 'manual'
+      changed_when: true
+      tags: [firewall, openstick_uplink]
+
+    # The stick's LAN address (.174) is routed over USB while the stick answers
+    # there: proxy ARP on the LAN NIC plus a /32 route. Reconciled every 10 s.
+    - name: Install OpenStick USB uplink reconciler
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: openstick-uplink.j2, dest: /usr/local/sbin/openstick-uplink, mode: "0755" }
+        - { src: openstick-uplink.service.j2, dest: /etc/systemd/system/openstick-uplink.service, mode: "0644" }
+        - { src: openstick-uplink.timer.j2, dest: /etc/systemd/system/openstick-uplink.timer, mode: "0644" }
+      when: firewall_openstick_backup | default(false)
+      tags: [firewall, openstick_uplink]
+
+    - name: Enable OpenStick USB uplink reconciler
+      ansible.builtin.systemd:
+        name: openstick-uplink.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: firewall_openstick_backup | default(false)
+      tags: [firewall, openstick_uplink]

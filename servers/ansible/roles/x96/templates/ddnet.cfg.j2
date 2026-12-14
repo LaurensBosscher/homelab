@@ -1,0 +1,13 @@
+# Managed by Ansible (roles/x96). Runs after the packaged autoexec_server.cfg.
+sv_name "x96"
+sv_map "{{ x96_ddnet_map }}"
+sv_port 8303
+# IPv4 bind. Public register works over IPv4 (listed on master1). IPv6 register
+# attempts still log libcurl error 7; Quadlet disables IPv6 in the netns so
+# those paths fail fast and are noise only.
+bindaddr "0.0.0.0"
+sv_register 1
+sv_test_cmds 0
+sv_max_clients {{ x96_ddnet_max_clients }}
+# No log file on the eMMC; stdout goes to journald.
+logfile ""

@@ -1,0 +1,30 @@
+---
+# Token for the second connector of the OpenStick tunnel
+# (templates/quadlets/cloudflared.container). Applied from the laptop only
+# (needs sops); the GitOps runner just keeps the quadlet itself current.
+
+- name: Decrypt Cloudflare tunnel token
+  ansible.builtin.command:
+    argv: [sops, -d, --input-type, dotenv, --output-type, dotenv, "{{ x96_gitops_secrets_file }}"]
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+  register: x96_cloudflared_sops
+
+- name: Create cloudflared config dir
+  ansible.builtin.file:
+    path: /etc/cloudflared
+    state: directory
+    mode: "0755"
+
+- name: Install Cloudflare tunnel token
+  ansible.builtin.copy:
+    dest: /etc/cloudflared/tunnel.env
+    owner: root
+    group: root
+    mode: "0600"
+    content: "TUNNEL_TOKEN={{ x96_cloudflared_sops.stdout | regex_search('(?m)^OPENSTICK_CLOUDFLARED_TOKEN=(.+)$', '\\1') | first }}\n"
+  no_log: true
+  notify: Restart cloudflared

@@ -1,0 +1,567 @@
+---
+- name: Install packages
+  ansible.builtin.apt:
+    name:
+      - podman
+      - aardvark-dns
+      - podman-compose
+      - crun
+      - uidmap
+      - slirp4netns
+      - passt
+      - fuse-overlayfs
+      - nftables
+      - busybox
+      - chrony
+      - restic
+      # Optional desktop stack. Kept installed when the GUI is off: idle
+      # binaries draw no power, and re-enabling only needs a tag run.
+      - labwc
+      - waybar
+      - foot
+      - wofi
+      - greetd
+      - fonts-dejavu-core
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [x96_packages]
+
+# --- security updates --------------------------------------------------------
+# Daily APT metadata refresh and unattended installation from the Debian
+# security archive only. Reboots stay manual so they can be scheduled around
+# the LAN DNS/DHCP and game-server duties. Deliberately no `gitops` tag: the
+# hourly runner must not change package policy.
+- name: Install unattended security updates
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [x96_updates]
+
+- name: Enable daily APT list and upgrade runs
+  ansible.builtin.template:
+    src: 20auto-upgrades.j2
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  tags: [x96_updates]
+
+- name: Configure security-only unattended upgrades
+  ansible.builtin.template:
+    src: 50unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/50unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  tags: [x96_updates]
+
+- name: Enable periodic APT timers
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - apt-daily.timer
+    - apt-daily-upgrade.timer
+  tags: [x96_updates]
+
+- name: Set timezone
+  community.general.timezone:
+    name: "{{ x96_timezone }}"
+  tags: [x96_base]
+
+- name: Set hostname
+  ansible.builtin.hostname:
+    name: x96
+  tags: [x96_base]
+
+# --- network -----------------------------------------------------------------
+# One active-backup bond0 for the LAN address: USB Gigabit eth1 primary, onboard
+# eth0 backup, so the single uplink cable can move between them. The transaction
+# snapshots NetworkManager and AdGuard and rolls back on failure; see
+# tasks/network.yml. Deliberately not tagged gitops.
+- name: Configure active-backup LAN bond0
+  ansible.builtin.import_tasks: network.yml
+  tags: [x96_network]
+
+# --- memory / tuning ---------------------------------------------------------
+- name: Configure ZRAM
+  ansible.builtin.copy:
+    src: armbian-zram-config
+    dest: /etc/default/armbian-zram-config
+    mode: "0644"
+  notify: Restart zram
+  tags: [x96_tuning]
+
+- name: Enable ZRAM and ramlog
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+  loop: [armbian-zram-config, armbian-ramlog]
+  tags: [x96_tuning]
+
+- name: Bound the volatile journal and keep ramlog durable
+  ansible.builtin.import_tasks: journal.yml
+  tags: [x96, x96_logging, gitops]
+
+- name: Install sysctl tuning (basename sorts after Armbian 99-*)
+  ansible.builtin.copy:
+    src: zzz-x96.conf
+    dest: /etc/sysctl.d/zzz-x96.conf
+    mode: "0644"
+  notify: Apply sysctl
+  tags: [x96_tuning]
+
+- name: Remove superseded sysctl drop-ins
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/sysctl.d/90-x96.conf
+    - /etc/sysctl.d/99-zzz-x96.conf
+  notify: Apply sysctl
+  tags: [x96_tuning]
+
+- name: Neutralize Armbian wmem_max so zzz-x96 wins
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: '^net\.core\.wmem_max\s*=\s*.*'
+    replace: '# net.core.wmem_max managed by /etc/sysctl.d/zzz-x96.conf'
+  loop:
+    - /etc/sysctl.conf
+    - /etc/sysctl.d/99-zz-armbian-tuning-profile.conf
+  notify: Apply sysctl
+  tags: [x96_tuning]
+
+- name: Configure host resolved for public DNS (not AdGuard)
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/10-x96-dns.conf
+    mode: "0644"
+    content: |
+      # Ansible managed (X96-9). AdGuard (NextDNS) is LAN DNS; the host
+      # resolver stays on public upstreams so AdGuard↔resolved cannot loop.
+      # Private reverse is handled by AdGuard (rdns + explicit PTR upstreams).
+      [Resolve]
+      DNS=1.1.1.1 9.9.9.9
+      FallbackDNS=8.8.8.8
+      Domains=~.
+      LLMNR=no
+      MulticastDNS=no
+      DNSSEC=no
+  notify: Restart systemd-resolved
+  tags: [x96_tuning, x96_dns]
+
+- name: Point AdGuard private PTR lookups at public resolvers
+  ansible.builtin.shell: |
+    set -e
+    conf=/var/lib/adguardhome/conf/AdGuardHome.yaml
+    python3 - <<'PY'
+    from pathlib import Path
+    p = Path("/var/lib/adguardhome/conf/AdGuardHome.yaml")
+    text = p.read_text()
+    needle = "  local_ptr_upstreams: []"
+    repl = "  local_ptr_upstreams:\n    - 1.1.1.1\n    - 9.9.9.9"
+    if needle in text:
+        p.write_text(text.replace(needle, repl, 1))
+        print("changed")
+    elif "local_ptr_upstreams:\n    - 1.1.1.1" in text:
+        print("ok")
+    else:
+        print("skip")
+    PY
+  register: x96_adguard_ptr
+  changed_when: "'changed' in x96_adguard_ptr.stdout"
+  failed_when: false
+  tags: [x96_tuning, x96_dns]
+
+- name: Prefer ordered journaling on the eMMC root
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '(UUID=[^\s]+\s+/\s+ext4\s+)([^\s]+)'
+    replace: '\1defaults,noatime,nodiratime,commit=600,data=ordered,errors=remount-ro'
+  notify: Remount root ordered
+  tags: [x96_tuning, x96_storage]
+
+- name: Enable weekly fstrim
+  ansible.builtin.systemd:
+    name: fstrim.timer
+    enabled: true
+    state: started
+  tags: [x96_tuning]
+
+- name: Disable unused services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+  loop: "{{ x96_disabled_services }}"
+  failed_when: false  # unit may be absent after package changes
+  tags: [x96_tuning]
+
+- name: Mount the USB library and prepare Transmission download directories
+  ansible.builtin.import_tasks: storage.yml
+  tags: [x96_disks]
+
+- name: Serve the private NAS and handheld ROM library
+  ansible.builtin.import_tasks: shares.yml
+  tags: [x96_shares]
+
+# --- firewall / time ---------------------------------------------------------
+- name: Install nftables ruleset
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0755"
+    validate: nft -c -f %s
+  notify: Reload nftables
+  tags: [x96_firewall]
+
+- name: Enable nftables
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started
+  tags: [x96_firewall]
+
+- name: Serve NTP to the LAN
+  ansible.builtin.copy:
+    src: chrony-lan.conf
+    dest: /etc/chrony/conf.d/lan.conf
+    mode: "0644"
+  register: x96_chrony
+  tags: [x96_chrony]
+
+- name: Restart chrony
+  ansible.builtin.systemd:
+    name: chrony
+    enabled: true
+    state: "{{ 'restarted' if x96_chrony.changed else 'started' }}"
+  tags: [x96_chrony]
+
+# --- front display -----------------------------------------------------------
+- name: Install openvfd module options
+  ansible.builtin.copy:
+    src: openvfd.conf
+    dest: /etc/modprobe.d/openvfd.conf
+    mode: "0644"
+  notify: Restart vfd-status
+  tags: [x96_vfd]
+
+- name: Install VFD status daemon
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: vfd-status, dest: /usr/local/bin/vfd-status, mode: "0755"}
+    - {src: vfd-status.service, dest: /etc/systemd/system/vfd-status.service, mode: "0644"}
+  notify: Restart vfd-status
+  tags: [x96_vfd]
+
+- name: Enable VFD status daemon
+  ansible.builtin.systemd:
+    name: vfd-status
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [x96_vfd]
+
+# --- desktop -----------------------------------------------------------------
+# Both the GUI and the HDMI output are optional and default to off (headless).
+# Override per run with -e x96_gui_enabled=true and/or -e x96_hdmi_enabled=true.
+# SSH, the VFD daemon, the GPU and USB are deliberately unaffected.
+- name: Configure the desktop
+  ansible.builtin.include_tasks: desktop.yml
+  tags: [x96_desktop]
+
+- name: Configure the HDMI output
+  ansible.builtin.include_tasks: desktop-hdmi.yml
+  tags: [x96_desktop]
+
+# --- containers --------------------------------------------------------------
+# All network services run as Podman quadlets: UserNS=auto (container root is an
+# unused high host UID), no capabilities, read-only rootfs. Game servers sit on
+# the `games` bridge, which nftables keeps out of the LAN.
+- name: Find native game units
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/lib/systemd/system/openarena-server.service
+    - /etc/systemd/system/openttd.service
+  register: x96_native_units
+  tags: [x96_games]
+
+# openttd.service is also the quadlet's name: only stop it while the native unit exists.
+- name: Stop native game servers
+  ansible.builtin.systemd:
+    name: "{{ item.item | basename }}"
+    enabled: false
+    state: stopped
+  loop: "{{ x96_native_units.results }}"
+  loop_control:
+    label: "{{ item.item | basename }}"
+  when: item.stat.exists
+  tags: [x96_games]
+
+- name: Remove native OpenTTD unit
+  ansible.builtin.file:
+    path: /etc/systemd/system/openttd.service
+    state: absent
+  tags: [x96_games]
+
+- name: Purge native game packages
+  ansible.builtin.apt:
+    name: [openttd, openttd-data, openttd-opengfx, openttd-opensfx, openarena-server]
+    state: absent
+    purge: true
+    autoremove: true
+  tags: [x96_games]
+
+- name: Remove native openttd user
+  ansible.builtin.user:
+    name: openttd
+    state: absent
+  tags: [x96_games]
+
+- name: Allocate subordinate IDs for UserNS=auto
+  ansible.builtin.lineinfile:
+    path: "{{ item }}"
+    line: "containers:2147483647:2147483648"
+  loop: [/etc/subuid, /etc/subgid]
+  tags: [x96_quadlets, gitops]
+
+- name: Create container image build dirs
+  ansible.builtin.file:
+    path: "/etc/x96/images/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ x96_local_images }}"
+  tags: [x96_games, x96_images, gitops]
+
+- name: Install Containerfiles
+  ansible.builtin.copy:
+    src: "images/{{ item }}/Containerfile"
+    dest: "/etc/x96/images/{{ item }}/Containerfile"
+    mode: "0644"
+  loop: "{{ x96_local_images }}"
+  register: x96_containerfiles
+  tags: [x96_games, x96_images, gitops]
+
+- name: Install image rebuild script and weekly timer
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: x96-rebuild-images, dest: /usr/local/sbin/x96-rebuild-images, mode: "0755"}
+    - {src: x96-rebuild-images.service, dest: /etc/systemd/system/x96-rebuild-images.service, mode: "0644"}
+    - {src: x96-rebuild-images.timer, dest: /etc/systemd/system/x96-rebuild-images.timer, mode: "0644"}
+  tags: [x96_games, x96_images, gitops]
+
+- name: Check local images
+  ansible.builtin.command: "podman image exists localhost/x96/{{ item }}:13"
+  loop: "{{ x96_local_images }}"
+  register: x96_image_exists
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: [x96_games, x96_images, gitops]
+
+- name: Build local images
+  ansible.builtin.command: "/usr/local/sbin/x96-rebuild-images {{ item.item }}"
+  loop: "{{ x96_containerfiles.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: >-
+    item.changed or
+    (x96_image_exists.results | selectattr('item', 'equalto', item.item) | first).rc != 0
+  changed_when: true
+  tags: [x96_games, x96_images, gitops]
+
+- name: Enable weekly image rebuild
+  ansible.builtin.systemd:
+    name: x96-rebuild-images.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [x96_games, x96_images, gitops]
+
+- name: Create game data dirs
+  ansible.builtin.file:
+    path: "/var/lib/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [openttd, openarena, freeciv, mumble]
+  tags: [x96_games, x96_quadlets, gitops]
+
+# OpenTTD runs with -x (never writes its config), so this file only holds what is set here.
+- name: List OpenTTD on the public server list
+  community.general.ini_file:
+    path: /var/lib/openttd/.config/openttd/openttd.cfg
+    section: network
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
+    mode: "0644"
+  loop:
+    - { option: server_game_type, value: public }
+    - { option: server_name, value: "{{ x96_game_server_name }}" }
+  notify: Restart openttd
+  tags: [x96_games, x96_quadlets, gitops]
+
+# Mumble registers with the public server list under a password that proves
+# ownership of the listing. Generated once on the box; never in the repo.
+- name: Create Mumble list registration password
+  ansible.builtin.shell:
+    cmd: umask 077 && python3 -c 'import secrets; print(secrets.token_hex(16))' > /var/lib/mumble/.register-password
+    creates: /var/lib/mumble/.register-password
+  tags: [x96_games, x96_quadlets, gitops]
+
+- name: Read Mumble list registration password
+  ansible.builtin.slurp:
+    src: /var/lib/mumble/.register-password
+  register: x96_mumble_register_secret
+  no_log: true
+  tags: [x96_games, x96_quadlets, gitops]
+
+- name: Publish Mumble list registration password
+  ansible.builtin.set_fact:
+    x96_mumble_register_password: "{{ x96_mumble_register_secret.content | b64decode | trim }}"
+  no_log: true
+  tags: [x96_games, x96_quadlets, gitops]
+
+# --- snowflake stats ---------------------------------------------------------
+# The proxy's Prometheus counters as JSON, for the Homepage card. Socket
+# activated: a short-lived DynamicUser process per request, nothing resident.
+- name: Install Snowflake stats script
+  ansible.builtin.copy:
+    src: snowflake-stats
+    dest: /usr/local/libexec/snowflake-stats
+    mode: "0755"
+  tags: [x96_snowflake, gitops]
+
+- name: Install Snowflake stats units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop: [snowflake-stats.socket, snowflake-stats@.service]
+  notify: Restart snowflake-stats socket
+  tags: [x96_snowflake, gitops]
+
+- name: Enable Snowflake stats socket
+  ansible.builtin.systemd:
+    name: snowflake-stats.socket
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [x96_snowflake, gitops]
+
+# --- adguard home / zeroclaw ---------------------------------------------------
+# Data moved from the OpenStick's /opt/stack/<name> once, by hand; these only
+# make sure the mount points exist.
+- name: Create AdGuard Home and ZeroClaw data dirs
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/adguardhome/conf, mode: "0755" }
+    - { path: /var/lib/adguardhome/work, mode: "0755" }
+    - { path: /var/lib/zeroclaw, mode: "0700" }
+  tags: [x96_quadlets, gitops]
+
+# Admin endpoints (paircode, reload, ...) are localhost-only inside the container:
+# the wrapper execs the container's own binary (see files/zeroclaw-cli).
+- name: Install ZeroClaw CLI wrapper
+  ansible.builtin.copy:
+    src: zeroclaw-cli
+    dest: /usr/local/bin/zeroclaw
+    mode: "0755"
+  tags: [x96_quadlets, gitops]
+
+- name: Enable Podman socket for Beszel
+  ansible.builtin.systemd:
+    name: podman.socket
+    enabled: true
+    state: started
+  tags: [x96_quadlets, gitops]
+
+- name: Create Transmission configuration directory
+  ansible.builtin.file:
+    path: /var/lib/transmission/usb-config
+    state: directory
+    mode: "0755"
+  when: x96_transmission_enabled | default(false) | bool
+  tags: [x96_transmission, x96_quadlets, gitops]
+
+# Before the quadlets: cloudflared.container needs its token file to start.
+- name: Configure Cloudflare tunnel connector
+  ansible.builtin.import_tasks: cloudflared.yml
+  tags: [x96_cloudflared]
+
+# Distroless + UserNS=auto healthchecks cannot exec the host's dynamic busybox
+# (no glibc loader in the container). Keep a static copy for snowflake-proxy.
+- name: Install static busybox for UserNS healthchecks
+  ansible.builtin.shell: |
+    set -euo pipefail
+    dest=/usr/local/libexec/homelab-busybox
+    if [ -x "$dest" ] && ! readelf -l "$dest" | grep -q INTERP; then
+      echo present
+      exit 0
+    fi
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    cd "$tmp"
+    apt-get download busybox-static
+    dpkg-deb -x busybox-static_*.deb root
+    install -D -m 0755 root/usr/bin/busybox "$dest"
+    echo installed
+  args:
+    executable: /bin/bash
+  register: x96_homelab_busybox
+  changed_when: "'installed' in x96_homelab_busybox.stdout"
+  tags: [x96_quadlets, gitops]
+
+# Every file in templates/quadlets is a unit; add or delete one to add or remove a
+# service. Applied hourly by the GitOps runner below (tag gitops).
+- name: Configure quadlets
+  ansible.builtin.import_role:
+    name: quadlets
+  vars:
+    quadlets_src: "{{ playbook_dir }}/roles/x96/templates/quadlets"
+    quadlets_config_src: "{{ playbook_dir }}/roles/x96/templates/quadlet-config"
+  tags: [x96_quadlets, gitops]
+
+# After the quadlets: needs the Transmission daemon running (when enabled).
+- name: Seed listed torrents
+  ansible.builtin.import_tasks: transmission.yml
+  when: x96_transmission_enabled | default(false) | bool
+  tags: [x96_transmission, gitops]
+
+# --- gitops ------------------------------------------------------------------
+- name: Configure GitOps runner
+  ansible.builtin.import_tasks: gitops.yml
+  tags: [x96_gitops]
+
+# --- backups -----------------------------------------------------------------
+# Nightly restic -> Backblaze B2. The credentials need sops, so they are applied
+# from the laptop; the GitOps runner keeps the script, units and timer current.
+- name: Install backup credentials
+  ansible.builtin.import_tasks: backup-secrets.yml
+  tags: [x96_backup_secrets]
+
+- name: Configure backup
+  ansible.builtin.import_tasks: backup.yml
+  tags: [x96_backup, gitops]
+
+# --- ssh ---------------------------------------------------------------------
+- name: SSH keys only
+  ansible.builtin.copy:
+    src: 10-key-only.conf
+    dest: /etc/ssh/sshd_config.d/10-key-only.conf
+    mode: "0644"
+  notify: Reload ssh
+  tags: [x96_ssh]

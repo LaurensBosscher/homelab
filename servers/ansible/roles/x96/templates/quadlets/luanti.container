@@ -1,0 +1,23 @@
+# Image built locally by x96-rebuild-images (files/images/luanti).
+[Container]
+Image=localhost/x96/luanti:13
+Network=games.network
+PublishPort=30000:30000/udp
+Volume=/var/lib/luanti:/data:U
+Volume=/etc/x96/games/luanti.conf:/etc/luanti/server.conf:ro
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+HealthCmd=["/bin/bash","-lc","timeout 3 bash -c '</dev/tcp/127.0.0.1/30000'"]
+HealthInterval=5m
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
+[Service]
+MemoryMax=768M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+# Image built locally by x96-rebuild-images (files/images/mumble).
+[Container]
+Image=localhost/x96/mumble:13
+Network=games.network
+PublishPort=64738:64738/tcp
+PublishPort=64738:64738/udp
+Volume=/var/lib/mumble:/data:U
+Volume=/etc/quadlets/mumble/mumble-server.ini:/etc/mumble/mumble-server.ini:ro
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+HealthCmd=["/bin/bash","-lc","timeout 3 bash -c '</dev/tcp/127.0.0.1/64738'"]
+HealthInterval=5m
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
+[Service]
+MemoryMax=256M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target

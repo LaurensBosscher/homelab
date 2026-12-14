@@ -1,0 +1,181 @@
+---
+x96_user: lbosscher
+x96_timezone: Europe/Zurich
+# Armbian's Debian release; used for the security archive's codename in
+# /etc/apt/apt.conf.d/50unattended-upgrades (trixie-security).
+x96_debian_codename: trixie
+x96_lan_cidr: 192.168.1.0/24
+# Static LAN address on bond0 (NetworkManager): active-backup over the USB 3
+# Gigabit NIC (eth1, primary) and the onboard 100M NIC (eth0, backup). The X96
+# is the LAN's DHCP server (AdGuard Home), so it cannot lease its own address;
+# bond0 keeps the MAC the router and leases already know. DNS stays external.
+x96_ip: 192.168.1.116
+x96_gateway: 192.168.1.1
+x96_dns: [1.1.1.1, 9.9.9.9]
+x96_bond_name: bond0
+x96_bond_mac: "90:0e:b3:d5:d7:b5"
+x96_bond_primary: eth1
+x96_bond_backup: eth0
+# The OpenStick runs the Beszel hub (polls the agent on 45876) and the
+# Cloudflare tunnel that serves adguard_x96 / zeroclaw_x96.
+x96_openstick_ip: 192.168.1.174
+x96_beszel_hub_ip: "{{ x96_openstick_ip }}"
+# Rootful Podman default bridge (Zeroclaw).
+x96_podman_subnet: 10.88.0.0/16
+# Concurrent clients served by the Snowflake proxy.
+x96_snowflake_capacity: 20
+# Proxy metrics on loopback, and the JSON view of them that Homepage reads.
+x96_snowflake_metrics_port: 9999
+x96_snowflake_stats_port: 9910
+# Unused on a wired headless-ish server.
+x96_disabled_services:
+  - openvpn.service
+  - nfs-blkmap.service
+  - wpa_supplicant.service
+# Journald stays volatile: armbian-ramlog + rsyslog is the durable log path.
+# These caps bound RAM use and rotation; no journal writes go to the eMMC.
+x96_journal_runtime_max_use: 64M
+x96_journal_runtime_max_file_size: 8M
+x96_journal_runtime_max_files: 8
+x96_journal_sync_interval: 5m
+# Podman bridge for game servers; nftables blocks it from private ranges.
+x96_games_subnet: 10.89.10.0/24
+# Published game ports open to the internet (the router forwards these to the X96).
+# Everything else on the games bridge stays unreachable, even from the LAN.
+x96_public_game_ports:
+  - tcp . 3979   # OpenTTD
+  - udp . 3979   # OpenTTD
+  - udp . 27960  # OpenArena
+  - udp . 8303   # DDNet
+  - udp . 30000  # Luanti
+  - tcp . 5556   # Freeciv
+  - tcp . 64738  # Mumble
+  - udp . 64738  # Mumble
+# Name shown in the public server lists.
+x96_game_server_name: x96
+# Built locally from files/images/<name>/Containerfile (Debian packages), rebuilt weekly.
+x96_local_images: [openttd, openarena, freeciv, mumble, transmission]
+# GitOps: homelab-gitops.timer on this box applies `--tags gitops` from this
+# repo's main to the X96 and the OpenStick every hour (tasks/gitops.yml).
+x96_gitops_repo: https://github.com/LaurensBosscher/homelab.git
+x96_gitops_ref: main
+# renovate: datasource=pypi depName=ansible-core
+x96_gitops_ansible_core_version: "2.22.1"
+x96_gitops_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
+# Heartbeat to the OpenStick's Gatus external endpoint (config on the stick).
+x96_gitops_gatus_url: http://192.168.1.174:8081
+x96_gitops_gatus_endpoint: maintenance_homelab-gitops
+
+# Backups: nightly restic -> Backblaze B2 (tasks/backup.yml). Only state this
+# repo cannot recreate is listed; the role re-applies everything else. The
+# credentials come from secrets.enc.env (tasks/backup-secrets.yml) and live in
+# /etc/x96/backup.env; until that file exists the backup service does not start.
+x96_backup_paths:
+  - /etc/ssh
+  - /root/.ssh
+  - /var/lib/adguardhome
+  - /var/lib/zeroclaw
+  - /var/lib/freeciv
+  - /var/lib/mumble
+  - /var/lib/openarena
+  - /var/lib/openttd
+# AdGuard's query log and statistics change all day and nothing needs them
+# after a restore; the filter lists are re-downloaded on start. The rest is
+# regenerable tooling cache inside /var/lib/zeroclaw.
+x96_backup_excludes:
+  - /var/lib/adguardhome/work/data/querylog*
+  - /var/lib/adguardhome/work/data/stats*
+  - /var/lib/adguardhome/work/data/filters
+  - "**/node_modules"
+  - "**/.cache"
+  - "**/__pycache__"
+# S3-compatible B2 endpoint, like the cluster's restic (apps/backrest). Its own
+# bucket with a bucket-restricted application key keeps this box, which runs
+# public game servers, away from the k3s backups.
+x96_backup_repository: s3:https://s3.eu-central-003.backblazeb2.com/restic-x96-backups
+x96_backup_keep_daily: 7
+x96_backup_keep_weekly: 4
+x96_backup_keep_monthly: 6
+x96_backup_keep_yearly: 1
+# Secrets (in secrets.enc.env, copied to backup.env): X96_B2_ACCOUNT_ID,
+# X96_B2_ACCOUNT_KEY, X96_RESTIC_PASSWORD and the optional X96_BACKUP_GATUS_TOKEN
+# (heartbeat to the OpenStick's Gatus endpoint maintenance_x96-backup; without it
+# no heartbeat).
+x96_backup_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
+# Removable disks (tasks/storage.yml). UUIDs are the filesystem UUIDs on the box.
+# The SSD (Btrfs) holds the NAS share and is not attached to this box now; it must
+# never be mounted here while Bazzite has it.
+# The NTFS sticks are read-write for Transmission's subfolders only. The ROM tree
+# below stays read-only through its overlay.
+# UserNS=auto maps the container's debian-transmission (uid and gid 997) to this host
+# ID; the files Transmission already wrote are owned by it. NTFS takes this owner.
+x96_transmission_host_id: 2147485668
+x96_disks:
+  - {path: /srv/ssd, uuid: af187fc2-1c34-45e9-bd42-f5f145c64a67, fstype: btrfs, opts: "noatime,nofail,x-systemd.device-timeout=60s"}
+  - {path: /srv/media/games, uuid: 4A9031A090319383, fstype: ntfs3, opts: "rw,noatime,nosuid,nodev,noexec,nofail,x-systemd.device-timeout=60s,iocharset=utf8,uid={{ x96_transmission_host_id }},gid={{ x96_transmission_host_id }},dmask=0022,fmask=0133"}
+  - {path: /srv/media/retro, uuid: 3440FBA140FB684E, fstype: ntfs3, opts: "rw,noatime,nosuid,nodev,noexec,nofail,x-systemd.device-timeout=60s,iocharset=utf8,uid={{ x96_transmission_host_id }},gid={{ x96_transmission_host_id }},dmask=0022,fmask=0133"}
+# Transmission's subfolders on the sticks, bind-mounted into the container.
+x96_transmission_dirs:
+  - {host: /srv/media/games/transmission, container: /data/downloads}
+  - {host: /srv/media/retro/transmission, container: /data/retro}
+# One read-only ROM tree merged from both drives, served to Samba and NFS.
+x96_rom_overlay:
+  path: /srv/media/library/roms
+  opts: "lowerdir=/srv/media/retro/roms:/srv/media/games/roms,ro,nofail,x-systemd.requires-mounts-for=/srv/media/retro,x-systemd.requires-mounts-for=/srv/media/games"
+
+# Transmission is disabled for now: its quadlet is parked in
+# templates/quadlets-disabled/transmission.container. Move it back to
+# templates/quadlets/ and set this true to re-enable.
+x96_transmission_enabled: false
+# Transmission seeds from the two USB sticks. Units are kB/s (1000 bytes).
+x96_transmission_speed_limit_up: 100000
+x96_transmission_speed_limit_down: 100000
+# The router forwards this port (TCP and UDP) to the X96. NAT-PMP/UPnP is off:
+# userns containers may not reach the router.
+x96_transmission_peer_port: 51413
+x96_transmission_rpc_port: 9091
+# The web UI answers LAN clients only. Hostnames other than IPs must be listed:
+# the Cloudflare tunnel sends its own.
+x96_transmission_rpc_whitelist: "127.0.0.1,192.168.1.*"
+x96_transmission_rpc_host_whitelist: "192.168.1.116,transmission_x96.bosscher.ch"
+# Ten distinct Linux installers, each with an official torrent or magnet. The
+# infohash is what tasks/transmission.yml checks first: an already-present
+# torrent is skipped instead of fetching its .torrent again, and a duplicate
+# cannot be added. Sizes are the torrent payload; the ISO is slightly smaller
+# when the torrent also carries checksum files. ~33.5 GiB total, of which
+# ~4.0 GiB is on the retro stick.
+x96_transmission_torrents:
+  # Debian netinst and Mint reuse the ISOs already on the games stick.
+  - name: linuxmint-cinnamon
+    url: "https://www.linuxmint.com/torrents/linuxmint-22.3-cinnamon-64bit.iso.torrent"
+    infohash: 2fee37827d0b6dc81372a7affcd1e3dcb4110e64
+  - name: debian-netinst
+    url: "https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/debian-13.8.0-amd64-netinst.iso.torrent"
+    infohash: e75a1a6b922815d64cfa9b8904208d3a85143495
+  - name: ubuntu-26.04.1-desktop
+    url: "https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-desktop-amd64.iso.torrent"
+    infohash: 5b1e0d988fc7a0c9e99bd852071681a59974b39f
+  - name: kali-2026.3-installer
+    url: "https://cdimage.kali.org/current/kali-linux-2026.3-installer-amd64.iso.torrent"
+    infohash: cc15c0be1a8732fedcc0c1ccd42e27246a14854b
+  - name: cachyos-desktop-261123
+    url: "magnet:?xt=urn:btih:05ba4acb9c40dec46421737c13ea301b4d5b55db&dn=cachyos-desktop-linux-261123.iso&tr=udp%3A%2F%2Ffosstorrents.com%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce&ws=https%3A%2F%2Fcdn77.cachyos.org%2FISO%2Fdesktop%2F261123%2Fcachyos-desktop-linux-261123.iso&ws=https%3A%2F%2Fus.cachyos.org%2FISO%2Fdesktop%2F261123%2Fcachyos-desktop-linux-261123.iso"
+    infohash: 05ba4acb9c40dec46421737c13ea301b4d5b55db
+  - name: manjaro-xfce-26.1.0
+    url: "https://download.manjaro.org/xfce/26.1.0/manjaro-xfce-26.1.0-260812-linux71.iso.torrent"
+    infohash: 22d47d982efc17e5866d23d37a2273a23eb012b5
+  - name: mageia-10-live-xfce
+    url: "https://mirrors.kernel.org/mageia/iso/10/torrents/Mageia-10-Live-Xfce-x86_64.torrent"
+    infohash: d5a5fff141157f6672f3b366c84438c80637d476
+  - name: elementaryos-8.1
+    url: "magnet:?xt=urn:btih:03148319face5909b193f1f980d0bcf9139a09ec&dn=elementaryos-8.1-stable-amd64.20260219.iso&tr=https%3A%2F%2Ftracker.ashrise.com%2Fannounce"
+    infohash: 03148319face5909b193f1f980d0bcf9139a09ec
+  # The two smallest remaining payloads live on the smaller retro stick.
+  - name: archlinux-2026.12.01
+    url: "https://archlinux.org/releng/releases/2026.12.01/torrent/"
+    infohash: 183b68f910ff6d73eaac7e06d65042324b09c413
+    download_dir: /data/retro
+  - name: fedora-workstation-45
+    url: "https://torrent.fedoraproject.org/torrents/Fedora-Workstation-Live-x86_64-45.torrent"
+    infohash: a59398317beeeae3ab57039338a8811c86b892c7
+    download_dir: /data/retro

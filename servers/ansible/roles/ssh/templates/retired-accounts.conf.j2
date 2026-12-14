@@ -1,0 +1,4 @@
+# Managed by Ansible (roles/ssh). Global deny: no authentication method or
+# channel is allowed for a retired account. Keep this out of a Match block so
+# following global directives are not drawn into it.
+DenyUsers {{ ssh_retired_users | join(' ') }}

@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: restic
+  labels:
+    app.kubernetes.io/name: restic
+    app.kubernetes.io/part-of: homelab
+spec:
+  selector:
+    matchLabels:
+      app: restic
+  template:
+    metadata:
+      labels:
+        app: restic
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: restic
+          image: restic/restic:0.20.0
+          # London nodes run SELinux enforcing: kubelet labels each PVC dir
+          # with the owning pod's MCS categories, which the restic pod's own
+          # categories cannot read. spc_t bypasses MCS (unconfined) without
+          # making the container fully privileged. No effect where SELinux is off.
+          securityContext:
+            seLinuxOptions:
+              type: spc_t
+          command: ["/bin/sh", "/scripts/backup-loop.sh"]
+          env:
+            - name: TZ
+              value: Europe/Zurich
+            # Node name becomes restic hostname -> snapshots identifiable per node
+            - name: RESTIC_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: RESTIC_REPOSITORY
+              value: "s3:https://s3.eu-central-003.backblazeb2.com/restic-k3s-backups"
+            - name: RESTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: backrest-restic-secrets
+                  key: RESTIC_PASSWORD
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: backrest-restic-secrets
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backrest-restic-secrets
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: BACKUP_INTERVAL_SECONDS
+              value: "86400"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: pvc-data
+              mountPath: /data
+              readOnly: true
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        # Ansible (k3s-common) creates this path on every node. London stores
+        # local-path PVCs here. On bazzite it is a symlink to
+        # /var/mnt/data/local-path. Each PVC is pvc-*_<namespace>_<name>/.
+        - name: pvc-data
+          hostPath:
+            path: /var/lib/rancher/k3s/storage
+            type: Directory
+        - name: scripts
+          configMap:
+            name: restic-backup-loop

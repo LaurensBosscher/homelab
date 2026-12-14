@@ -15,6 +15,7 @@ spec:
       labels:
         app: fusion
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: "OnRootMismatch"
@@ -29,9 +30,10 @@ spec:
                       - bazzite
       containers:
         - name: fusion
-          image: ghcr.io/0x2e/fusion:1.1.1
+          image: ghcr.io/0x2e/fusion:1.3.2
           ports:
-            - containerPort: 8080
+            - name: http
+              containerPort: 8080
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -42,11 +44,12 @@ spec:
               drop:
                 - ALL
           env:
-            - name: PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: fusion-secret
-                  key: password
+            # Fusion sits behind Cloudflare Access (fusion.bosscher.ch);
+            # app-level password login is redundant. Empty password + no OIDC
+            # disables auth entirely (FUSION_ALLOW_EMPTY_PASSWORD opt-in).
+            # See https://github.com/0x2E/fusion#environment-variables
+            - name: FUSION_ALLOW_EMPTY_PASSWORD
+              value: "true"
           volumeMounts:
             - name: fusion-data
               mountPath: /data
@@ -93,7 +96,7 @@ spec:
           app: fusion
       spec:
         accessModes: ["ReadWriteOnce"]
-        storageClassName: "longhorn-2replicas-europe"
+        storageClassName: local-path
         resources:
           requests:
-            storage: 2Gi
+            storage: 20Gi

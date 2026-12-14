@@ -6,37 +6,15 @@
     state: present
   tags: [security, updates]
 
-- name: Check if dnf-automatic config exists
-  ansible.builtin.stat:
-    path: /etc/dnf/automatic.conf
-  register: dnf_automatic_config
-  tags: [security, updates]
-
-- name: Add service restart configuration to dnf-automatic
-  ansible.builtin.blockinfile:
-    path: /etc/dnf/automatic.conf
-    block: |
-      [commands]
-      # What kind of upgrade to perform:
-      # default                            = all available upgrades
-      # security                           = security upgrades only
-      upgrade_type = security
-
-      # Whether to apply updates
-      apply_updates = yes
-
-      # Whether to automatically download updates
-      download_updates = yes
-
-      # Whether to reboot the machine after kernel updates
-      reboot = no
-
-      # Restart services after package updates
-      restart_services = yes
-    marker: "# {mark} ANSIBLE MANAGED BLOCK - dnf-automatic service restart config"
+- name: Deploy dnf-automatic configuration from template
+  ansible.builtin.template:
+    src: automatic.conf.j2
+    dest: /etc/dnf/automatic.conf
+    owner: root
+    group: root
+    mode: "0644"
     backup: yes
   notify: restart dnf-automatic
-  when: dnf_automatic_config.stat.exists
   tags: [security, updates]
 
 - name: Enable and start dnf-automatic timer
@@ -46,3 +24,117 @@
     state: started
   when: apply_security_updates | default(true)
   tags: [security, updates]
+
+# needs-restarting (yum-utils) is the reboot signal used by the weekly window.
+- name: Ensure needs-restarting is available
+  ansible.builtin.dnf:
+    name: yum-utils
+    state: present
+  when: security_reboot_enabled | bool
+  tags: [security, updates, reboot]
+
+# Deployed independently of the reboot timer: orchestrated groups (London) keep
+# the timer off but still need /boot reclamation before their reboot play runs.
+- name: Deploy the installonly /boot cleanup script
+  ansible.builtin.template:
+    src: boot-cleanup.sh.j2
+    dest: /usr/local/sbin/homelab-boot-cleanup
+    owner: root
+    group: root
+    mode: "0750"
+  when: ansible_facts.pkg_mgr | default('') == 'dnf'
+  tags: [security, updates, reboot]
+
+- name: Deploy the weekly security reboot script
+  ansible.builtin.template:
+    src: security-reboot.sh.j2
+    dest: /usr/local/sbin/homelab-security-reboot
+    owner: root
+    group: root
+    mode: "0750"
+  when: security_reboot_enabled | bool
+  tags: [security, updates, reboot]
+
+- name: Deploy the security reboot service
+  ansible.builtin.template:
+    src: security-reboot.service.j2
+    dest: /etc/systemd/system/homelab-security-reboot.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: security_reboot_enabled | bool
+  tags: [security, updates, reboot]
+
+- name: Deploy the security reboot timer
+  ansible.builtin.template:
+    src: security-reboot.timer.j2
+    dest: /etc/systemd/system/homelab-security-reboot.timer
+    owner: root
+    group: root
+    mode: "0644"
+  when: security_reboot_enabled | bool
+  tags: [security, updates, reboot]
+
+- name: Enable the weekly security reboot timer
+  ansible.builtin.systemd:
+    name: homelab-security-reboot.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: security_reboot_enabled | bool
+  tags: [security, updates, reboot]
+
+# Turning the timer off must also disable what an earlier run installed; a
+# skipped deploy leaves the old unit enabled and still rebooting the node.
+# The cleanup script stays: the orchestrated reboot play uses it for /boot.
+- name: Remove the per-host reboot timer when reboots are orchestrated elsewhere
+  when: not (security_reboot_enabled | bool)
+  tags: [security, updates, reboot]
+  block:
+    - name: Check for an installed security reboot timer
+      ansible.builtin.stat:
+        path: /etc/systemd/system/homelab-security-reboot.timer
+      register: security_reboot_timer_unit
+
+    - name: Stop and disable the per-host security reboot timer
+      ansible.builtin.systemd:
+        name: homelab-security-reboot.timer
+        enabled: false
+        state: stopped
+        daemon_reload: true
+      when: security_reboot_timer_unit.stat.exists
+
+    - name: Remove the per-host reboot units and script
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/homelab-security-reboot.timer
+        - /etc/systemd/system/homelab-security-reboot.service
+        - /usr/local/sbin/homelab-security-reboot
+
+    - name: Reload systemd after removing the reboot units
+      ansible.builtin.command: systemctl daemon-reload
+      changed_when: security_reboot_timer_unit.stat.exists
+
+# LDN1-14: dnf metadata/package cache grows quietly on Alma agents.
+- name: Clean dnf cache (metadata + packages)
+  ansible.builtin.command:
+    argv: [dnf, clean, all]
+  register: dnf_clean_all
+  changed_when: "'files removed' in (dnf_clean_all.stdout | default(''))"
+  when: ansible_facts.pkg_mgr | default('') == 'dnf'
+  tags: [security, updates, dnf_clean]
+
+# LDN1-8: security-only is the daily policy. Full updates are explicit and
+# tagged so they stay off the GitOps path and can follow /boot cleanup.
+- name: Apply full (non-security-only) package updates
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+    update_cache: true
+  when:
+    - ansible_facts.pkg_mgr | default('') == 'dnf'
+    - full_system_updates | default(false) | bool
+  tags: [security, updates, full_updates]
+  notify: restart dnf-automatic

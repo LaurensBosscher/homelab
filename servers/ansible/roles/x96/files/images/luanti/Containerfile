@@ -1,0 +1,12 @@
+# Luanti server with Minetest Game from Debian packages. Rebuilt weekly by x96-rebuild-images.
+FROM docker.io/library/debian:13-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends luanti-server \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --home-dir /data --shell /usr/sbin/nologin luanti
+USER luanti
+ENV HOME=/data MINETEST_USER_PATH=/data
+WORKDIR /data
+EXPOSE 30000/udp
+# --logfile "": log to stdout (journald) only, no debug.txt on the eMMC.
+ENTRYPOINT ["/usr/libexec/luanti/luantiserver", "--config", "/etc/luanti/server.conf", "--world", "/data/worlds/world", "--gameid", "minetest_game", "--logfile", ""]

@@ -1,0 +1,71 @@
+---
+# Removable disks. USB devices may be absent at boot: every mount is `nofail`, and
+# every task that writes under a mount checks that it is mounted first, so nothing
+# lands on the eMMC underneath.
+
+- name: Create mount points
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ (x96_disks | map(attribute='path') | list) + [x96_rom_overlay.path] }}"
+  tags: [x96_disks]
+
+# A missing USB disk must not abort the rest of the play. The units that need a
+# mount fail on their own and start again once it appears.
+- name: Mount the SSD and the two NTFS sticks
+  ansible.posix.mount:
+    path: "{{ item.path }}"
+    src: "UUID={{ item.uuid }}"
+    fstype: "{{ item.fstype }}"
+    opts: "{{ item.opts }}"
+    state: mounted
+  loop: "{{ x96_disks }}"
+  loop_control:
+    label: "{{ item.path }}"
+  ignore_errors: true
+  tags: [x96_disks]
+
+- name: Merge both ROM folders read-only (first lower directory wins)
+  ansible.posix.mount:
+    path: "{{ x96_rom_overlay.path }}"
+    src: overlay
+    fstype: overlay
+    opts: "{{ x96_rom_overlay.opts }}"
+    state: mounted
+  ignore_errors: true
+  tags: [x96_disks]
+
+- name: Check whether the SSD is mounted
+  ansible.builtin.command: mountpoint -q /srv/ssd
+  register: x96_ssd_mounted
+  changed_when: false
+  failed_when: false
+  tags: [x96_disks]
+
+# The NAS share lives on the SSD. Skipped while the SSD is absent, so the play runs.
+- name: Create the NAS share directory on the SSD
+  ansible.builtin.command: install -d -o {{ x96_user }} -g {{ x96_user }} -m 0755 /srv/ssd/share
+  when: x96_ssd_mounted.rc == 0
+  changed_when: false
+  tags: [x96_disks]
+
+- name: Check each stick is mounted before creating Transmission's subfolders
+  ansible.builtin.command: "mountpoint -q {{ item.host | dirname }}"
+  loop: "{{ x96_transmission_dirs }}"
+  loop_control:
+    label: "{{ item.host }}"
+  register: x96_stick_mounted
+  changed_when: false
+  failed_when: false
+  tags: [x96_disks]
+
+# ntfs3 gives new entries the creator's owner (root), so the owner is set explicitly.
+- name: Create Transmission's subfolders on the sticks
+  ansible.builtin.shell: "mkdir -p {{ item.item.host }} && chown {{ x96_transmission_host_id }}:{{ x96_transmission_host_id }} {{ item.item.host }}"
+  loop: "{{ x96_stick_mounted.results }}"
+  loop_control:
+    label: "{{ item.item.host }}"
+  when: item.rc == 0 and (x96_transmission_enabled | default(false) | bool)
+  changed_when: false
+  tags: [x96_disks]

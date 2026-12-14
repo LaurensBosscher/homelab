@@ -24,9 +24,32 @@ spec:
       destination:
         server: https://kubernetes.default.svc
         namespace: "{{path.basename}}"
+      ignoreDifferences:
+        # Manual/rolling restarts leave this annotation and otherwise flap OutOfSync.
+        - group: apps
+          kind: Deployment
+          jqPathExpressions:
+            - .spec.template.metadata.annotations["kubectl.kubernetes.io/restartedAt"]
+        - group: apps
+          kind: StatefulSet
+          jqPathExpressions:
+            - .spec.template.metadata.annotations["kubectl.kubernetes.io/restartedAt"]
+        # Chat id stays on the live ConfigMap. Do not let a sync publish it.
+        - group: ""
+          kind: ConfigMap
+          name: argocd-notifications-cm
+          jqPathExpressions:
+            - .data.subscriptions
       syncPolicy:
-        automated: {}
+        automated:
+          prune: false
+          selfHeal: true
+        # Warn/audit only: enforce would reject hostPath / privileged workloads.
+        managedNamespaceMetadata:
+          labels:
+            pod-security.kubernetes.io/audit: baseline
+            pod-security.kubernetes.io/warn: baseline
         syncOptions:
           - CreateNamespace=true
           - Prune=false
-          - SelfHeal=true
+          - RespectIgnoreDifferences=true

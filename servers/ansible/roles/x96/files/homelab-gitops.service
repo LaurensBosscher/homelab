@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply homelab main to the X96 and OpenStick (GitOps)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/homelab-gitops/env
+ExecStart=/usr/local/sbin/homelab-gitops
+ExecStopPost=/usr/local/sbin/homelab-gitops-notify
+TimeoutStartSec=45min
+Nice=10
+IOSchedulingClass=idle

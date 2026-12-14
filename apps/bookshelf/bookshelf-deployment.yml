@@ -17,15 +17,16 @@ spec:
       labels:
         app: bookshelf
     spec:
+      automountServiceAccountToken: false
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: city
+                  - key: kubernetes.io/hostname
                     operator: In
                     values:
-                      - zurich
+                      - bazzite
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: "OnRootMismatch"
@@ -33,7 +34,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: bookshelf
-          image: ghcr.io/pennydreadful/bookshelf:hardcover-v0.4.20
+          image: ghcr.io/pennydreadful/bookshelf:hardcover-v0.4.21
           ports:
             - containerPort: 8787
               name: http

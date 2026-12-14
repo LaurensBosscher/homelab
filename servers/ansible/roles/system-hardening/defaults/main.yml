@@ -1,0 +1,56 @@
+---
+# Chrony defaults. Override per-host/group when public NTP is blocked.
+chrony_pool: "2.almalinux.pool.ntp.org"
+
+# SELinux desired mode. `permissive` is the supported rollback:
+#   ansible-playbook site.yml --limit <host> --tags selinux_enforce -e selinux_mode=permissive
+selinux_mode: enforcing
+# Runtime transition to enforcing is opt-in. A full-role replay must not flip
+# a permissive host without the policy/context prechecks. Bazzite opts in.
+selinux_enforce_transition: false
+# Roll back if the transition logs more than this many AVC denials while
+# watching the kernel log (0 = roll back on any denial).
+selinux_enforce_avc_threshold: 0
+# Seconds to watch for new AVC denials after `setenforce 1`.
+selinux_enforce_avc_wait: 15
+# Refuse to transition while any AVC was logged in this window.
+selinux_avc_lookback: "24 hours ago"
+# Trees scanned for unlabeled_t before enforcing. Missing paths are ignored.
+selinux_precheck_paths:
+  - /etc
+  - /var
+  - /home
+  - /opt
+  - /srv
+  - /usr/local
+  - /var/mnt/data
+
+# Extra NTP servers (used as fallback / primary when pool is unreachable).
+chrony_extra_servers: []
+# CIDRs allowed to query this node as an NTP server (requires chrony +NTP build).
+chrony_allow_cidrs: []
+# Headless nodes have no console attached: getty units then loop on
+# "failed to get terminal attributes" and flood the journal. Enable per group.
+console_getty_headless: false
+console_getty_units:
+  - serial-getty@ttyS0.service
+# Opt-in: disable GDM autologin on hosts that run a graphical seat but should
+# not keep an idle GNOME/Wayland session (seen: ~22GiB compositor Shmem on bazzite).
+gdm_manage_autologin: false
+gdm_custom_conf: /etc/gdm/custom.conf
+# Opt-in server mode: no display manager / autologin seat. Safe with s1screen
+# (USB serial TFT) which does not need DRM/GNOME/SDDM.
+desktop_disable: false
+desktop_disable_services:
+  - sddm.service
+  - gdm.service
+  - bazzite-autologin.service
+desktop_sddm_override: /etc/sddm.conf.d/zz-server-mode.conf
+# Opt-in: blacklist iGPU/dGPU DRM drivers when nothing needs /dev/dri.
+gpu_disable: false
+gpu_blacklist_modules:
+  - i915
+  - xe
+  - amdgpu
+  - nouveau
+gpu_modprobe_conf: /etc/modprobe.d/disable-gpu.conf

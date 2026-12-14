@@ -29,8 +29,6 @@ data:
           hideInternetSearch: false
           showSearchSuggestions: true
         providers:
-          longhorn:
-            url: http://longhorn-frontend.longhorn-system.svc.cluster.local:80
           argocd:
             url: http://argocd-server.argocd.svc.cluster.local
         experimental:
@@ -113,6 +111,10 @@ data:
               description: Self-hosted RSS reader
               icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/rsshub.png
               siteMonitor: http://fusion.fusion.svc.cluster.local:8080
+          - Redlib:
+              href: https://redlib.bosscher.ch
+              description: Private Reddit frontend (scaled to 0)
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/redlib.png
           - X:
               href: https://x.com
               description: X (Formerly Twitter)
@@ -131,16 +133,6 @@ data:
                 description: Bookmark manager
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/shiori.png
                 siteMonitor: http://shiori.shiori.svc.cluster.local:8080
-            - Linkwarden:
-                href: https://linkwarden.bosscher.ch
-                description: Collaborative bookmark manager
-                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/linkwarden.png
-                siteMonitor: http://linkwarden.linkwarden.svc.cluster.local:3000
-            - Obsidian Live Sync:
-                href: https://obsidian-live-sync.bosscher.ch/_utils/
-                description: CouchDB for Obsidian sync
-                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/obsidian.png
-                siteMonitor: http://couchdb.obsidian-live-sync.svc.cluster.local:5984
         - Personal & Dashboards:
           - Your-Spotify:
               href: https://your-spotify.bosscher.ch/
@@ -152,11 +144,6 @@ data:
               description: Self-hosted trail database
               icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/wanderer.png
               siteMonitor: http://wanderer.wanderer.svc.cluster.local:3000
-          - Norish:
-              href: https://norish.bosscher.ch
-              description: Recipe manager
-              icon: https://avatars.githubusercontent.com/u/247553455?s=48&v=4
-              siteMonitor: http://norish.norish.svc.cluster.local:3000/api/health
           - Portfolio:
               href: https://portfolio.bosscher.ch
               description: Investment dashboard
@@ -185,31 +172,21 @@ data:
                 href: https://grok.com/
                 description: Truth seeker
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/grok-dark.svg
-            - Openclaw:
-                href: https://openclaw.bosscher.ch
-                description: AI agent gateway
-                icon: https://avatars.githubusercontent.com/u/252820863?s=48&v=4
-                siteMonitor: http://openclaw-gateway.openclaw.svc.cluster.local:18789
-            - OpenCode:
-                href: https://opencode.bosscher.ch
-                description: AI coding agent
-                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/terminal.svg
-                siteMonitor: http://openclaw-opencode.openclaw.svc.cluster.local:4096
             - OpenRouter:
                 href: https://openrouter.ai/chat
                 description: OpenRouter AI Chat
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/open-router-dark.svg
         - Books:
-            - Stacks:
-                href: https://stacks.bosscher.ch
-                description: Download manager
-                icon: https://cdn-icons-png.flaticon.com/512/29/29302.png
-                siteMonitor: http://stacks.books.svc.cluster.local:7788
             - Calibre-Web:
                 href: https://calibre-web.bosscher.ch
                 description: E-book library
                 icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/calibre-web.png
                 siteMonitor: http://calibre-web.books.svc.cluster.local:8083
+                widgets:
+                  - type: calibreweb
+                    url: http://calibre-web.books.svc.cluster.local:8083
+                    username: "{{HOMEPAGE_VAR_CALIBREWEB_USER}}"
+                    password: "{{HOMEPAGE_VAR_CALIBREWEB_PASSWORD}}"
             - Bookshelf:
                 href: https://bookshelf.bosscher.ch
                 description: Book library manager
@@ -220,28 +197,41 @@ data:
                 description: Audiobook server
                 icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/audiobookshelf.png
                 siteMonitor: http://audiobookshelf.audiobookshelf.svc.cluster.local:80
+                widgets:
+                  - type: audiobookshelf
+                    url: http://audiobookshelf.audiobookshelf.svc.cluster.local:80
+                    key: "{{HOMEPAGE_VAR_AUDIOBOOKSHELF_TOKEN}}"
             - Listenarr:
                 href: https://listenarr.bosscher.ch
                 description: Automated audiobook downloader
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/headphones.png
-                siteMonitor: http://listenarr.listenarr.svc.cluster.local:5000
+                siteMonitor: http://listenarr.listenarr.svc.cluster.local:4545
             - Shelfarr:
                 href: https://shelfarr.bosscher.ch
                 description: Book collection manager
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/calibre-web.png
                 siteMonitor: http://shelfarr.shelfarr.svc.cluster.local:8084
 
-        - Stremio:
-            - Stremio:
-                href: https://stremio.bosscher.ch
-                description: Media center
-                icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/stremio.png
-                siteMonitor: http://stremio.stremio.svc.cluster.local:8080
-            - AIOstreams:
+        - Streaming:
+            - AIOStreams Config:
                 href: https://aiostreams.bosscher.ch/
-                description: Media streaming service
+                description: Addon dashboard
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/streama.png
                 siteMonitor: http://aiostreams.aiostreams.svc.cluster.local:3000
+            - AIOStreams:
+                href: https://aiostreams.bosscher.ch/jellyfin/
+                description: Streaming app
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/jellyfin.png
+                siteMonitor: http://aiostreams.aiostreams.svc.cluster.local:3000
+            - AIOStreams Dashboard:
+                href: https://aiostreams.bosscher.ch/dashboard
+                description: Instance admin dashboard
+                icon: https://cdn.jsdelivr.net/gh/selfhst/icons/png/aiostreams.png
+                siteMonitor: http://aiostreams.aiostreams.svc.cluster.local:3000
+            - Glasshouse:
+                href: http://192.168.1.111:8080/
+                description: LG TV dashboard & Home (HTTP offline on :8080)
+                icon: https://rorygallagher2024.github.io/glasshouse/logo/glasshouse-512.png
         - Documents:
             - IT-Tools:
                 href: https://it-tools.bosscher.ch
@@ -253,48 +243,37 @@ data:
                 description: PDF conversion tool
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/bentopdf.png
                 siteMonitor: http://bentopdf.bentopdf.svc.cluster.local:8080
-            - Docspell:
-                href: https://docspell.bosscher.ch/
-                description: Document management
-                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/docspell.png
-                siteMonitor: http://docspell-restserver.docspell.svc.cluster.local:7880
+            - Read the Room:
+                href: https://read-the-room.bosscher.ch
+                description: Paywall bypasser with a reader view
+                icon: https://read-the-room.bosscher.ch/icon-192.png
+                siteMonitor: http://read-the-room.read-the-room.svc.cluster.local:8080
         - Media:
             - Prowlarr:
                 href: https://prowlarr.bosscher.ch/
                 description: Indexer manager for *arr apps
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/prowlarr.png
                 siteMonitor: http://prowlarr.prowlarr.svc.cluster.local:9696
-            - Mydia:
-                href: https://mydia.bosscher.ch/
-                description: Media manager
-                icon: https://www.svgrepo.com/show/530376/movie.svg
-                siteMonitor: http://mydia.mydia.svc.cluster.local:4000
+                widgets:
+                  - type: prowlarr
+                    url: http://prowlarr.prowlarr.svc.cluster.local:9696
+                    key: "{{HOMEPAGE_VAR_PROWLARR_KEY}}"
             - Questarr:
                 href: https://questarr.bosscher.ch
                 description: Video game discovery & wishlist
                 icon: https://avatars.githubusercontent.com/u/11655673?s=48&v=4
                 siteMonitor: http://questarr.questarr.svc.cluster.local:5000
-            - Playarr:
-                href: https://playarr.bosscher.ch
-                description: Video game downloader
-                icon: https://avatars.githubusercontent.com/u/125560274?s=48&v=4
-                siteMonitor: http://playarr.playarr.svc.cluster.local:2727
-            - Radarr:
-                href: https://radarr.bosscher.ch/
-                description: Movie downloader
-                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/radarr.png
-                siteMonitor: http://radarr.radarr.svc.cluster.local:7878
-            - Sonarr:
-                href: https://sonarr.bosscher.ch/
-                description: TV series downloader
-                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/sonarr.png
-                siteMonitor: http://sonarr.sonarr.svc.cluster.local:8989
         - Downloads:
-          - Sabnzbd:
-              href: https://sabnzbd.bosscher.ch/
+          - NZBGet:
+              href: https://nzbget.bosscher.ch
               description: Usenet downloader
-              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/sabnzbd.png
-              siteMonitor: http://sabnzbd.sabnzbd.svc.cluster.local:8085
+              icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/nzbget.png
+              siteMonitor: http://nzbget.nzbget.svc.cluster.local:6789
+              widgets:
+                - type: nzbget
+                  url: http://nzbget.nzbget.svc.cluster.local:6789
+                  username: "{{HOMEPAGE_VAR_NZBGET_USER}}"
+                  password: "{{HOMEPAGE_VAR_NZBGET_PASSWORD}}"
           - RDT-Client:
               href: https://rdt-client.bosscher.ch/
               description: Real-Debrid torrent client
@@ -305,6 +284,11 @@ data:
               description: Torrent client
               icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/qbittorrent.png
               siteMonitor: http://qbittorrent.qbittorrent.svc.cluster.local:8080
+              widgets:
+                - type: qbittorrent
+                  url: http://qbittorrent.qbittorrent.svc.cluster.local:8080
+                  username: "{{HOMEPAGE_VAR_QBITTORRENT_USER}}"
+                  password: "{{HOMEPAGE_VAR_QBITTORRENT_PASSWORD}}"
           - Real-Debrid:
               href: https://real-debrid.com/torrents
               description: Torrent downloader
@@ -318,49 +302,212 @@ data:
                 href: https://kite.bosscher.ch
                 description: Modern Kubernetes dashboard
                 icon: https://raw.githubusercontent.com/zxh326/kite/refs/heads/main/docs/assets/logo.svg
-                siteMonitor: http://kite.kube-system.svc.cluster.local:8080
+                siteMonitor: http://kite.kite.svc.cluster.local:8080
+            - Blocky:
+                href: https://0xerr0r.github.io/blocky/
+                description: DNS blocklist in front of external lookups
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/blocky.png
             - ArgoCD:
                 href: https://argocd.bosscher.ch
                 description: GitOps continuous delivery
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/argo-cd.svg
                 siteMonitor: https://argocd-server.argocd.svc.cluster.local
-            - Longhorn:
-                href: https://longhorn.bosscher.ch
-                description: Storage management
-                icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/longhorn.png
-                siteMonitor: http://longhorn-frontend.longhorn-system.svc.cluster.local:80
+                widgets:
+                  - type: argocd
+                    url: https://argocd-server.argocd.svc.cluster.local
+                    key: "{{HOMEPAGE_VAR_ARGOCD_TOKEN}}"
             - Gatus:
                 href: https://gatus.bosscher.ch
                 description: Synthetic uptime monitoring
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/gatus.png
                 siteMonitor: http://gatus.gatus.svc.cluster.local:8080
-            - Grafana:
-                href: https://grafana.bosscher.ch
-                description: Monitoring & Dashboards
-                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/grafana.png
-                siteMonitor: http://prometheus-grafana.monitoring.svc.cluster.local:80
+                widgets:
+                  - type: gatus
+                    url: http://gatus.gatus.svc.cluster.local:8080
+            - Beszel:
+                href: https://beszel.bosscher.ch
+                description: Lightweight server monitoring
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/beszel.png
+                siteMonitor: http://beszel.beszel.svc.cluster.local:8090
+                widgets:
+                  - type: beszel
+                    url: http://beszel.beszel.svc.cluster.local:8090
+                    username: "{{HOMEPAGE_VAR_BESZEL_USER}}"
+                    password: "{{HOMEPAGE_VAR_BESZEL_PASSWORD}}"
+                    version: 2
+            - FlareSolverr:
+                href: https://flaresolver.bosscher.ch
+                description: Cloudflare challenge proxy
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/flaresolverr.png
+                siteMonitor: http://flaresolver.flaresolver.svc.cluster.local:8191
+            - Zeroclaw:
+                href: https://zeroclaw.bosscher.ch
+                description: AI agent (ZeroClaw)
+                icon: https://avatars.githubusercontent.com/u/261820148?s=48&v=4
+                siteMonitor: http://zeroclaw.zeroclaw.svc.cluster.local:42617
         - Infrastructure:
-            - Termix:
-                href: https://termix.bosscher.ch
-                description: Tailscale SSH web interface
-                icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/svg/terminal.svg
-                siteMonitor: http://termix.termix.svc.cluster.local:8080
             - Homelab Repo:
                 href: https://github.com/LaurensBosscher/homelab
                 description: Infrastructure as Code
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/github-light.svg
+            - Forgejo:
+                href: https://forgejo.bosscher.ch
+                description: Self-hosted Git
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/forgejo.png
+                siteMonitor: http://forgejo.forgejo.svc.cluster.local:3000
+            - Backrest:
+                href: https://backrest.bosscher.ch
+                description: Restic backup UI
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/backrest.png
+                siteMonitor: http://backrest.backrest.svc.cluster.local:9898
+                widgets:
+                  # Homepage's backrest widget reads `planSummaries`, which
+                  # Backrest 1.14 no longer returns (it returns repoSummaries),
+                  # and backups here run from the restic DaemonSet, not Backrest
+                  # plans. Map the real response instead.
+                  - type: customapi
+                    url: http://backrest.backrest.svc.cluster.local:9898/v1.Backrest/GetSummaryDashboard
+                    method: POST
+                    # Backrest enforces basic auth on every API route (the UI
+                    # shell stays public so the login page can load). The two
+                    # vars must exist in the out-of-band homepage-vars Secret.
+                    username: "{{HOMEPAGE_VAR_BACKREST_USER}}"
+                    password: "{{HOMEPAGE_VAR_BACKREST_PASSWORD}}"
+                    headers:
+                      content-type: application/json
+                    requestBody: "{}"
+                    mappings:
+                      - field: repoSummaries.0.id
+                        label: Repo
+                      - field: repoSummaries.0.historyLast30days
+                        label: Backup days (30d)
+                        format: size
             - Backblaze B2 Backups:
                 href: https://secure.backblaze.com/b2_buckets.htm
                 description: Backblaze B2 Cloud Storage
                 icon: https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRzEdnx7N_7Fcc2kUpfaeOA0YrZeQfMPpdg7g&s
+            - R2 Explorer:
+                href: https://files.bosscher.ch
+                description: Cloudflare R2 file browser
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/cloudflare.png
             - Cloudflare Tunnels:
-                href: https://one.dash.cloudflare.com/1ce5b40c4616a803216dff853ef6bc81/networks/tunnels/cfd_tunnel/968270dc-5b16-408e-9b06-a81a113315a7/edit?tab=publicHostname
+                href: https://one.dash.cloudflare.com/1ce5b40c4616a803216dff853ef6bc81/networks/tunnels/cfd_tunnel/74c090cd-5046-4cb3-9b9f-43f013822d1c/edit?tab=publicHostname
                 description: Cloudflare Zero Trust & Tunnels
                 icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/cloudflare.svg
+                widgets:
+                  - type: cloudflared
+                    accountid: 1ce5b40c4616a803216dff853ef6bc81
+                    tunnelid: 74c090cd-5046-4cb3-9b9f-43f013822d1c
+                    key: "{{HOMEPAGE_VAR_CLOUDFLARE_KEY}}"
             - Crowdsec:
                 href: https://app.crowdsec.net/
                 description: CrowdSec Security Console
                 icon: https://lwfiles.mycourse.app/64672e16e486f630b28c1d77-public/1e5e214fc750145687a9ef60a80b4a8b.png
+        - OpenStick:
+            - Gatus:
+                href: https://gatus_openstick.bosscher.ch
+                description: Uptime monitoring (OpenStick + X96)
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/gatus.png
+                siteMonitor: https://gatus_openstick.bosscher.ch
+                widgets:
+                  - type: gatus
+                    url: http://192.168.1.174:8081
+            - Dozzle:
+                href: https://dozzle_openstick.bosscher.ch
+                description: Docker log viewer
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/dozzle.png
+                siteMonitor: https://dozzle_openstick.bosscher.ch
+            - Beszel:
+                href: https://beszel_openstick.bosscher.ch
+                description: Server metrics hub (OpenStick + X96)
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/beszel.png
+                siteMonitor: https://beszel_openstick.bosscher.ch
+                # Homepage logs in as a hub superuser (homepage@home.bosscher.ch).
+                widgets:
+                  - type: beszel
+                    url: http://192.168.1.174:8090
+                    username: "{{HOMEPAGE_VAR_BESZEL_OPENSTICK_USER}}"
+                    password: "{{HOMEPAGE_VAR_BESZEL_OPENSTICK_PASSWORD}}"
+                    version: 2
+                    systemId: Openstick
+                    fields: ["name", "cpu", "memory", "temp"]
+                  - type: beszel
+                    url: http://192.168.1.174:8090
+                    username: "{{HOMEPAGE_VAR_BESZEL_OPENSTICK_USER}}"
+                    password: "{{HOMEPAGE_VAR_BESZEL_OPENSTICK_PASSWORD}}"
+                    version: 2
+                    systemId: X96
+                    fields: ["name", "cpu", "memory", "temp"]
+        - X96:
+            - AdGuard Home:
+                href: https://adguard_x96.bosscher.ch
+                description: LAN DNS & DHCP, ad & tracker blocking
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/adguard-home.png
+                siteMonitor: https://adguard_x96.bosscher.ch
+                widgets:
+                  - type: adguard
+                    url: http://192.168.1.116:3000
+                    username: "{{HOMEPAGE_VAR_ADGUARD_X96_USER}}"
+                    password: "{{HOMEPAGE_VAR_ADGUARD_X96_PASSWORD}}"
+            - Zeroclaw:
+                href: https://zeroclaw_x96.bosscher.ch
+                description: AI agent
+                icon: https://avatars.githubusercontent.com/u/261820148?s=48&v=4
+                siteMonitor: https://zeroclaw_x96.bosscher.ch
+        # Public game servers on the X96. GameDig queries them from the homepage
+        # pod over the LAN; Freeciv has no GameDig protocol, so no widget.
+        - Community servers:
+            - OpenTTD:
+                description: "Transport tycoon, server x96 on port 3979"
+                icon: https://raw.githubusercontent.com/OpenTTD/OpenTTD/master/media/openttd.128.png
+                widgets:
+                  - type: gamedig
+                    serverType: openttd
+                    url: tcp://192.168.1.116:3979
+                    # OpenTTD reports no map name.
+                    fields: ["status", "players", "ping"]
+            - OpenArena:
+                description: "Arena shooter, server x96 on port 27960"
+                icon: mdi-target
+                widgets:
+                  - type: gamedig
+                    serverType: openarena
+                    url: udp://192.168.1.116:27960
+                    fields: ["status", "players", "map"]
+            - Mumble:
+                description: "Voice chat on port 64738"
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/mumble.png
+                widgets:
+                  - type: gamedig
+                    serverType: mumble
+                    url: udp://192.168.1.116:64738
+                    fields: ["status", "players", "ping"]
+            - Freeciv:
+                description: "Turn-based strategy, server x96 on port 5556"
+                icon: https://raw.githubusercontent.com/freeciv/freeciv/main/data/icons/128x128/freeciv-server.png
+            # Counters come from the proxy's metrics via snowflake-stats.socket
+            # on the X96 (roles/x96) and reset when the proxy restarts.
+            - Snowflake:
+                href: https://snowflake.torproject.org/
+                description: Tor Snowflake proxy, relays censored users to Tor
+                icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/tor.png
+                widgets:
+                  - type: customapi
+                    url: http://192.168.1.116:9910/
+                    refreshInterval: 60000
+                    mappings:
+                      - field: connections
+                        label: Connections
+                        format: number
+                      - field: inbound_bytes
+                        label: Received
+                        format: bytes
+                      - field: outbound_bytes
+                        label: Sent
+                        format: bytes
+                      - field: uptime
+                        label: Since restart
+                        format: duration
     bookmarks.yaml: |
         - Developer:
             - GitHub:
@@ -376,9 +523,6 @@ data:
             - Argo CD Docs:
                 - abbr: ACD
                   href: https://argo-cd.readthedocs.io/
-            - Longhorn Docs:
-                - abbr: LH
-                  href: https://longhorn.io/docs/
     widgets.yaml: |
         - greeting:
             text_size: xl
@@ -402,11 +546,6 @@ data:
             cache: 5 # Time in minutes to cache API responses, to stay within limits
             format: # optional, Intl.NumberFormat options
               maximumFractionDigits: 1
-        - longhorn:
-            expanded: false
-            total: true
-            labels: false
-            nodes: false
         - search:
             provider: google
             target: _blank

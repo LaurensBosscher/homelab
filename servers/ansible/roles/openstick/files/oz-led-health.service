@@ -1,0 +1,6 @@
+[Unit]
+Description=Set LED color by service health (green=ok, red=degraded)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/led-health.sh

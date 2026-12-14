@@ -1,0 +1,90 @@
+---
+# The desktop is optional on this headless server and defaults to off. The
+# greetd -> labwc -> waybar stack is stopped and kept from starting at boot;
+# its packages and configuration stay in place so re-enabling is one tag run:
+#
+#   ansible-playbook x96.yml --tags x96_desktop -e x96_gui_enabled=true
+#
+# SSH, the VFD daemon, the GPU and the USB controllers are deliberately not
+# touched. The GPU keeps its driver and devfreq governor; only the compositor
+# and its session processes stop.
+
+- name: Create greetd config dir
+  ansible.builtin.file:
+    path: /etc/greetd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [x96_desktop]
+
+- name: Configure greetd autologin
+  ansible.builtin.template:
+    src: greetd.toml.j2
+    dest: /etc/greetd/config.toml
+    mode: "0644"
+  notify: Restart greetd
+  tags: [x96_desktop]
+
+- name: Create labwc config dir
+  ansible.builtin.file:
+    path: "/home/{{ x96_user }}/.config/labwc"
+    state: directory
+    owner: "{{ x96_user }}"
+    group: "{{ x96_user }}"
+    mode: "0755"
+  tags: [x96_desktop]
+
+- name: Start waybar with labwc
+  ansible.builtin.copy:
+    src: labwc-autostart
+    dest: "/home/{{ x96_user }}/.config/labwc/autostart"
+    owner: "{{ x96_user }}"
+    group: "{{ x96_user }}"
+    mode: "0644"
+  tags: [x96_desktop]
+
+- name: Allow greeter on the GPU
+  ansible.builtin.user:
+    name: "{{ x96_user }}"
+    groups: [video, render, input]
+    append: true
+  tags: [x96_desktop]
+
+- name: Select the boot target for the requested GUI state
+  ansible.builtin.file:
+    src: "/usr/lib/systemd/system/{{ 'graphical' if (x96_gui_enabled | default(false) | bool) else 'multi-user' }}.target"
+    dest: /etc/systemd/system/default.target
+    state: link
+    force: true
+  tags: [x96_desktop]
+
+- name: Apply greetd state
+  ansible.builtin.systemd:
+    name: greetd
+    enabled: "{{ x96_gui_enabled | default(false) | bool }}"
+    state: "{{ 'started' if (x96_gui_enabled | default(false) | bool) else 'stopped' }}"
+  tags: [x96_desktop]
+
+# Stopping greetd does not necessarily end an autologin session that is already
+# running (it lives in its own systemd session scope), so close the compositor
+# explicitly. labwc owns the Wayland socket; waybar exits with it, but is
+# signalled as well in case it survived a previous compositor restart.
+- name: Find running desktop processes
+  ansible.builtin.command:
+    argv: [pgrep, -u, "{{ x96_user }}", -x, "{{ item }}"]
+  loop: [labwc, waybar]
+  register: x96_desktop_procs
+  changed_when: false
+  failed_when: false
+  when: not (x96_gui_enabled | default(false) | bool)
+  tags: [x96_desktop]
+
+- name: Stop running desktop processes
+  ansible.builtin.command:
+    argv: [pkill, -TERM, -u, "{{ x96_user }}", -x, "{{ item.item }}"]
+  loop: "{{ (x96_desktop_procs.results | default([])) | selectattr('rc', 'defined') | selectattr('rc', 'eq', 0) | list }}"
+  changed_when: true
+  failed_when: false
+  when: not (x96_gui_enabled | default(false) | bool)
+  tags: [x96_desktop]

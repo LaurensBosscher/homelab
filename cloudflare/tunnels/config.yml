@@ -1,78 +1,75 @@
 - hostname: home.bosscher.ch
   service: http://homepage.homepage.svc.cluster.local:3000
+# Climate page (Xiaomi BLE sensors). home.bosscher.ch is the homepage dashboard.
+- hostname: climate.bosscher.ch
+  service: http://climate-sensors.climate-sensors.svc.cluster.local:8097
 - hostname: fusion.bosscher.ch
   service: http://fusion.fusion.svc.cluster.local:8080
 - hostname: shiori.bosscher.ch
   service: http://shiori.shiori.svc.cluster.local:8080
-- hostname: obsidian-live-sync.bosscher.ch
-  service: http://couchdb.obsidian-live-sync.svc.cluster.local:5984
 - hostname: your-spotify.bosscher.ch
   service: http://your-spotify-web.your-spotify.svc.cluster.local:3000
 - hostname: your-spotify-api.bosscher.ch
   service: http://your-spotify-server.your-spotify.svc.cluster.local:8080
 - hostname: wanderer.bosscher.ch
   service: http://wanderer.wanderer.svc.cluster.local:3000
-- hostname: norish.bosscher.ch
-  service: http://norish.norish.svc.cluster.local:3000
-- hostname: stacks.bosscher.ch
-  service: http://stacks.books.svc.cluster.local:7788
 - hostname: calibre-web.bosscher.ch
   service: http://calibre-web.books.svc.cluster.local:8083
 - hostname: audiobookshelf.bosscher.ch
   service: http://audiobookshelf.audiobookshelf.svc.cluster.local:80
 - hostname: bookshelf.bosscher.ch
   service: http://bookshelf.bookshelf.svc.cluster.local:8787
+# Listenarr's HTTP port is 4545 (container, Service, probes, homepage).
 - hostname: listenarr.bosscher.ch
-  service: http://listenarr.listenarr.svc.cluster.local:5000
+  service: http://listenarr.listenarr.svc.cluster.local:4545
 - hostname: shelfarr.bosscher.ch
   service: http://shelfarr.shelfarr.svc.cluster.local:8084
 - hostname: questarr.bosscher.ch
   service: http://questarr.questarr.svc.cluster.local:5000
-- hostname: playarr.bosscher.ch
-  service: http://playarr.playarr.svc.cluster.local:2727
-- hostname: stremio.bosscher.ch
-  service: http://stremio.stremio.svc.cluster.local:8080
 - hostname: aiostreams.bosscher.ch
   service: http://aiostreams.aiostreams.svc.cluster.local:3000
 - hostname: it-tools.bosscher.ch
   service: http://it-tools.it-tools.svc.cluster.local:8080
-- hostname: docspell.bosscher.ch
-  service: http://docspell-restserver.docspell.svc.cluster.local:7880
-- hostname: sabnzbd.bosscher.ch
-  service: http://sabnzbd.sabnzbd.svc.cluster.local:8085
+- hostname: nzbget.bosscher.ch
+  service: http://nzbget.nzbget.svc.cluster.local:6789
 - hostname: prowlarr.bosscher.ch
   service: http://prowlarr.prowlarr.svc.cluster.local:9696
 - hostname: rdt-client.bosscher.ch
   service: http://rdt-client.rdt-client.svc.cluster.local:6500
 - hostname: qbittorrent.bosscher.ch
   service: http://qbittorrent.qbittorrent.svc.cluster.local:8080
-- hostname: radarr.bosscher.ch
-  service: http://radarr.radarr.svc.cluster.local:7878
-- hostname: sonarr.bosscher.ch
-  service: http://sonarr.sonarr.svc.cluster.local:8989
-- hostname: mydia.bosscher.ch
-  service: http://mydia.mydia.svc.cluster.local:4000
 - hostname: kite.bosscher.ch
-  service: http://kite.kube-system.svc.cluster.local:8080
+  service: http://kite.kite.svc.cluster.local:8080
+- hostname: backrest.bosscher.ch
+  service: http://backrest.backrest.svc.cluster.local:9898
+- hostname: flaresolver.bosscher.ch
+  service: http://flaresolver.flaresolver.svc.cluster.local:8191
+- hostname: forgejo.bosscher.ch
+  service: http://forgejo.forgejo.svc.cluster.local:3000
 - hostname: argocd.bosscher.ch
   service: https://argocd-server.argocd.svc.cluster.local
   originRequest:
     noTLSVerify: true
-- hostname: longhorn.bosscher.ch
-  service: http://longhorn-frontend.longhorn-system.svc.cluster.local:80
 - hostname: gatus.bosscher.ch
   service: http://gatus.gatus.svc.cluster.local:8080
-- hostname: grafana.bosscher.ch
-  service: http://prometheus-grafana.monitoring.svc.cluster.local:80
+- hostname: beszel.bosscher.ch
+  service: http://beszel.beszel.svc.cluster.local:8090
 - hostname: bentopdf.bosscher.ch
   service: http://bentopdf.bentopdf.svc.cluster.local:8080
-- hostname: linkwarden.bosscher.ch
-  service: http://linkwarden.linkwarden.svc.cluster.local:3000
-- hostname: termix.bosscher.ch
-  service: http://termix.termix.svc.cluster.local:8080
-- hostname: opencode.bosscher.ch
-  service: http://openclaw-opencode.openclaw.svc.cluster.local:4096
-- hostname: openclaw.bosscher.ch
-  service: http://openclaw-gateway.openclaw.svc.cluster.local:18789
+- hostname: zeroclaw.bosscher.ch
+  service: http://zeroclaw.zeroclaw.svc.cluster.local:42617
+- hostname: read-the-room.bosscher.ch
+  service: http://read-the-room.read-the-room.svc.cluster.local:8080
+# PARKED 2026-10-29: redlib deployment scaled to 0 (Reddit blocking wave,
+# redlib-org/redlib#591). Tunnel temporarily proxies redlib.bosscher.ch to the
+# only public instance still fully serving content when tested 2026-10-29
+# (7 of 8 instances listed as "working" on Oct 27 were already 403/429/bot-walled).
+# httpHostHeader keeps the upstream vhost happy; redlib itself ignores Host.
+# To un-park: restore service to http://redlib.redlib.svc.cluster.local:8080
+# and bump apps/redlib/redlib-deployment.yml replicas back to 1.
+- hostname: redlib.bosscher.ch
+  service: https://redlib.utilibre.org
+  originRequest:
+    httpHostHeader: redlib.utilibre.org
 - hostname: wealthfolio.bosscher.ch
   service: http://wealthfolio.wealthfolio.svc.cluster.local:8088

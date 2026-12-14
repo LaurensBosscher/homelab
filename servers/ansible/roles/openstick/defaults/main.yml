@@ -1,0 +1,37 @@
+---
+# This kernel is 6.6 msm8916 with CONFIG_ZSWAP unset and CONFIG_ZRAM=m.
+# Compressed swap is the zram unit in files/, not zswap.
+openstick_zram_enable: true
+openstick_earlyoom_enable: true
+
+# Volatile journal: the persistent one wrote ~1 GB/day to the eMMC (measured
+# 2026-12-08), on a flash chip that reports no wear. Logs live in /run (94 MiB
+# tmpfs) and are lost on reboot. These caps bound the RAM it may use.
+openstick_journal_runtime_max_use: 32M
+openstick_journal_runtime_max_file_size: 8M
+openstick_journal_runtime_max_files: 4
+openstick_journal_max_retention: 1week
+
+# Root has no fstab line: the kernel mounts it rw with relatime. noatime stops
+# reads from writing inode times; commit=60 batches ext4 journal commits, so up
+# to 60 s of data that was not fsync'd is lost on a power cut.
+openstick_root_mount_opts: defaults,noatime,commit=60
+
+openstick_secrets_file: "{{ playbook_dir }}/secrets.enc.env"
+
+# Native Dozzle authentication. The real users.yml is generated outside the
+# repository and installed only when this is set; the role never generates,
+# prints or commits a password. An empty value leaves the installed file alone.
+openstick_dozzle_users_file: ""
+
+# Pre-DNAT sources allowed to reach Dozzle's published port: the stick's own
+# connector, X96 (second connector and monitoring), Bazzite's LAN path, its
+# USB recovery path, and stick-local monitoring containers on podman0 (Gatus
+# probes 10.88.0.1:8888/healthcheck pre-DNAT). Other LAN clients use the
+# Cloudflare hostname, where Access is in front of Dozzle's own login.
+openstick_dozzle_allowed_sources:
+  - 192.168.1.174
+  - 192.168.1.116
+  - 192.168.1.104
+  - 192.168.5.0/24
+  - 10.88.0.0/16

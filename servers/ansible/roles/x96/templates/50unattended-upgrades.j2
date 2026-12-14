@@ -1,0 +1,15 @@
+// Managed by Ansible (x96 role).
+//
+// Only the Debian security archive is upgraded automatically. Stable updates
+// remain a deliberate manual action on this box, and a reboot is never
+// triggered by unattended-upgrades.
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,label=Debian-Security,codename={{ x96_debian_codename }}-security";
+};
+
+// APT must not reboot the X96 by itself; it serves LAN DNS/DHCP and games.
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+
+// Log decisions and keep the manual reboot decision visible.
+Unattended-Upgrade::SyslogEnable "true";

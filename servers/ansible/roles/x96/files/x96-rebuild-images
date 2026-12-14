@@ -1,0 +1,13 @@
+#!/bin/sh
+# Rebuild localhost/x96/<name>:13 from /etc/x96/images/<name> with fresh Debian
+# packages, then restart its quadlet if running. No args = every image.
+set -eu
+cd /etc/x96/images
+names="${*:-$(ls)}"
+for n in $names; do
+  podman build --pull=always --no-cache -t "localhost/x96/$n:13" "/etc/x96/images/$n"
+  if systemctl is-active -q "$n.service"; then
+    systemctl restart "$n.service"
+  fi
+done
+podman image prune -f

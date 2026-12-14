@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Managed by Ansible (security_updates role).
+#
+# Reclaim /boot on dnf systems where kernels come from more than one
+# installonly family (AlmaLinux kernel-<ver> plus ELRepo kernel-ml-<ver>).
+# `dnf remove --oldinstallonly` only prunes the newest-per-name view and can
+# leave the other family's leftovers behind, so this script decides per boot
+# entry instead:
+#
+#   keep  the running kernel                (uname -r)
+#   keep  the bootloader's default entry    (grubby --default-kernel)
+#   keep  the newest installed version of each kernel family
+#   drop  every other kernel boot entry     (dnf remove kernel[-ml]-<ver>)
+#
+# Nothing is removed unless /boot is at least {{ boot_cleanup_threshold_percent }}%
+# full. The RPM scriptlets update the bootloader when a kernel is removed, so
+# this script never rewrites grub itself: a half-written bootloader config is
+# worse than a full /boot.
+set -Eeuo pipefail
+
+log() { printf '%s homelab-boot-cleanup: %s\n' "$(date -Is)" "$*"; }
+
+threshold={{ boot_cleanup_threshold_percent }}
+
+[ -d /boot ] || { log "/boot not present; nothing to do"; exit 0; }
+command -v grubby >/dev/null 2>&1 || { log "grubby not installed; cannot verify boot entries"; exit 1; }
+
+used=$(df --output=pcent /boot | tail -n1 | tr -dc '0-9')
+if [ "${used:-0}" -lt "$threshold" ]; then
+  log "/boot is ${used}% full (threshold ${threshold}%); nothing to do"
+  exit 0
+fi
+
+running=$(uname -r)
+default=$(grubby --default-kernel 2>/dev/null || true)
+default=${default#/boot/vmlinuz-}
+default=${default#*/vmlinuz-}
+
+log "/boot is ${used}% full; running=${running} default=${default:-unknown}"
+log "boot entries before cleanup:"
+grubby --info=ALL 2>/dev/null | sed -n 's/^\(index\|title\|kernel\)=/\1=/p' | while IFS= read -r line; do
+  log "  $line"
+done
+
+# Installed kernel meta packages and their newest version per family. The RPM
+# version-release.arch string is exactly what follows /boot/vmlinuz-, which is
+# how a boot entry is matched to the package that owns it.
+declare -A newest=()
+declare -A meta_of=()
+while read -r name ver; do
+  meta_of["$ver"]=$name
+  newest["$name"]=$(printf '%s\n%s\n' "${newest[$name]:-}" "$ver" | sort -V | tail -n1)
+done < <(rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n' \
+           | awk '$1 == "kernel" || $1 == "kernel-ml" { print $1, $2 }')
+
+mapfile -t boot_versions < <(
+  grubby --info=ALL 2>/dev/null \
+    | sed -n 's#^kernel="/boot/vmlinuz-\(.*\)"$#\1#p' \
+    | sort -u
+)
+
+removed=0
+for ver in "${boot_versions[@]}"; do
+  if [ "$ver" = "$running" ]; then
+    log "keep $ver (running kernel)"
+    continue
+  fi
+  if [ -n "$default" ] && [ "$ver" = "$default" ]; then
+    log "keep $ver (default boot entry)"
+    continue
+  fi
+  name=${meta_of[$ver]:-}
+  if [ -z "$name" ]; then
+    log "keep $ver (no kernel/kernel-ml meta package owns this entry)"
+    continue
+  fi
+  if [ "$ver" = "${newest[$name]:-}" ]; then
+    log "keep $ver (newest $name)"
+    continue
+  fi
+  log "removing $name-$ver"
+  if dnf -y remove "$name-$ver"; then
+    removed=$((removed + 1))
+  else
+    log "dnf remove $name-$ver failed; continuing"
+  fi
+done
+
+used=$(df --output=pcent /boot | tail -n1 | tr -dc '0-9')
+log "/boot is now ${used}% full (removed ${removed} kernel(s)); boot entries after cleanup:"
+grubby --info=ALL 2>/dev/null | sed -n 's/^\(index\|title\|kernel\)=/\1=/p' | while IFS= read -r line; do
+  log "  $line"
+done
+if [ "${used:-0}" -ge "$threshold" ]; then
+  log "still above threshold: inspect 'grubby --info=ALL' and 'rpm -qa kernel\*'; remove only a kernel that is neither running nor the default entry, and keep the newest of each family"
+fi

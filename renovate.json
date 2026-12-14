@@ -1,13 +1,18 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    ":semanticPrefixChore"
   ],
+  "ignoreUnstable": true,
+  "respectLatest": true,
   "enabledManagers": [
     "argocd",
     "dockerfile",
     "kustomize",
-    "kubernetes"
+    "kubernetes",
+    "custom.regex",
+    "quadlet"
   ],
   "dockerfile": {
     "managerFilePatterns": [
@@ -17,35 +22,52 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "Inline pins in Ansible vars: '# renovate: datasource=<ds> depName=<name>' above 'key: \"<version>\"'",
       "managerFilePatterns": [
-        "/(^|/)openclaw/Dockerfile$/"
+        "/(^|/)servers/ansible/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "(?:RUN bun install\\s+|\\s+)(?<depName>(?:@[\\w.-]+/)?[\\w.-]+)@(?<currentValue>[^\\s&]+)"
-      ],
-      "datasourceTemplate": "npm"
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n[^:\\n]+:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
     },
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/(^|/)openclaw/Dockerfile$/"
+        "/(^|/)apps/nzbget/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "uv tool install (?<depName>[\\w.-]+)==(?<currentValue>[^\\s&]+)"
+        "image:\\s*lscr\\.io/linuxserver/nzbget:version-v(?<currentValue>\\d+\\.\\d+)"
       ],
-      "datasourceTemplate": "pypi"
+      "depNameTemplate": "lscr.io/linuxserver/nzbget",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "extractVersionTemplate": "^version-v(?<version>\\d+\\.\\d+)$"
     },
     {
       "customType": "regex",
       "managerFilePatterns": [
-        "/(^|/)openclaw/Dockerfile$/"
+        "/(^|/)apps/bookshelf/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "apt-get install -y gh=(?<currentValue>[\\d.]+)"
+        "image:\\s*ghcr\\.io/pennydreadful/bookshelf:hardcover-v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
-      "depNameTemplate": "gh",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v?(?<version>.*)$"
+      "depNameTemplate": "ghcr.io/pennydreadful/bookshelf",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "extractVersionTemplate": "^hardcover-v(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)apps/listenarr/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "image:\\s*ghcr\\.io/listenarrs/listenarr:canary-(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "ghcr.io/listenarrs/listenarr",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "extractVersionTemplate": "^canary-(?<version>\\d+\\.\\d+\\.\\d+)$"
     }
   ],
   "argocd": {
@@ -68,7 +90,9 @@
       "matchManagers": [
         "kubernetes",
         "argocd",
-        "kustomize"
+        "kustomize",
+        "custom.regex",
+        "quadlet"
       ],
       "matchDatasources": [
         "docker"
@@ -83,6 +107,33 @@
       ],
       "enabled": false,
       "description": "Meilisearch needs to be updated manually"
+    },
+    {
+      "matchPackageNames": [
+        "lscr.io/linuxserver/qbittorrent"
+      ],
+      "allowedVersions": "/^v?[0-9]\\./",
+      "description": "Legacy linuxserver tags such as 20.04.1 sort above qBittorrent 5.x"
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/laurensbosscher/adguardhome-next-gen"
+      ],
+      "groupName": "AdGuard Home Next-Gen",
+      "description": "Fork only tags master/sha-*: digest-pinned, own PR because it serves LAN DNS"
+    },
+    {
+      "matchPackageNames": [
+        "docker.io/library/zeroclaw",
+        "zeroclaw"
+      ],
+      "enabled": false,
+      "description": "Built locally on the OpenStick, not published to Docker Hub"
     }
-  ]
+  ],
+  "quadlet": {
+    "managerFilePatterns": [
+      "/(^|/)servers/.+\\.(container|image|volume)$/"
+    ]
+  }
 }

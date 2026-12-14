@@ -1,29 +1,17 @@
-# kube-prometheus-stack values
-kube-prometheus-stack:
-  prometheus:
-    prometheusSpec:
-      retention: 15d
-      resources:
-        requests:
-          cpu: 200m
-          memory: 1Gi
-        limits:
-          memory: 2Gi
-  grafana:
-    resources:
-      requests:
-        cpu: 100m
-        memory: 256Mi
-      limits:
-        memory: 512Mi
-  kube-state-metrics:
-    image:
-      tag: v2.19.1
-    resources:
-      requests:
-        cpu: 10m
-        memory: 64Mi
-      limits:
-        memory: 128Mi
-  alertmanager:
-    enabled: false
+# Kite CPU/memory graphs and kubectl top. kube-prometheus-stack used to live
+# in this chart; only metrics-server remains.
+metrics-server:
+  # Same CA as the kubelet serving certs (k3s-server-ca). Mounted into the pod
+  # via the serviceaccount; chart 3.13.0 appends these args to its defaults.
+  args:
+    - --kubelet-certificate-authority=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+  # Keep the metrics API off flappy WAN agents.
+  nodeSelector:
+    kubernetes.io/hostname: bazzite
+  resources:
+    requests:
+      cpu: 100m
+      memory: 200Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi

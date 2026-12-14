@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'openclaw/**'
+      - '.github/workflows/build-openclaw.yml'
   workflow_dispatch:
     inputs:
       commit_hash:
@@ -45,7 +46,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=sha,prefix=
-            type=raw,value=2026.6.11-8
+            type=raw,value=2026.10.4
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
@@ -56,3 +57,13 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  notify-failure:
+    needs: [build-and-push]
+    if: failure()
+    uses: ./.github/workflows/notify-telegram-on-failure.yml
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    with:
+      parent_workflow: ${{ github.workflow }}

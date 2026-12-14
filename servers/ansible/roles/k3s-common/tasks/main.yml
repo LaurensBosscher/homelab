@@ -4,6 +4,7 @@
     path: /etc/rancher/k3s
     state: directory
     mode: "0755"
+  tags: [k3s, kubelet]
 
 - name: Configure kubelet to use limited swap and resource constraints
   ansible.builtin.copy:
@@ -44,6 +45,52 @@
   notify:
     - restart k3s
     - restart k3s-agent
+  tags: [k3s, kubelet]
+
+- name: Decrypt Flannel WireGuard preshared key
+  ansible.builtin.command:
+    argv:
+      - sops
+      - -d
+      - --input-type
+      - dotenv
+      - --output-type
+      - dotenv
+      - "{{ playbook_dir }}/secrets.enc.env"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+  check_mode: false
+  no_log: true
+  register: k3s_flannel_sops
+  tags: [k3s, flannel]
+
+# The preshared key is mixed into every WireGuard handshake. It is symmetric,
+# so the pod overlay stays confidential even if Curve25519 is broken later.
+# A node with a different key cannot reach pods on the other nodes, so roll
+# this out to all nodes in the same run.
+- name: Write Flannel WireGuard config with preshared key
+  ansible.builtin.copy:
+    dest: "{{ k3s_flannel_conf_path }}"
+    content: "{{ k3s_flannel_conf | to_nice_json }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    k3s_flannel_conf:
+      Network: "{{ k3s_cluster_cidr }}"
+      EnableIPv4: true
+      EnableIPv6: false
+      Backend:
+        Type: wireguard
+        PersistentKeepaliveInterval: 25
+        PSK: "{{ (k3s_flannel_sops.stdout | regex_search('(?m)^FLANNEL_WIREGUARD_PSK=(.+)$', '\\1'))[0] }}"
+  no_log: true
+  notify:
+    - restart k3s
+    - restart k3s-agent
+  tags: [k3s, flannel]
 
 - name: Upgrade K3s to specified version
   when: k3s_version is defined
@@ -81,6 +128,15 @@
         - restart k3s
         - restart k3s-agent
 
+    - name: Restore SELinux label on K3s binary after upgrade
+      ansible.builtin.command: restorecon -v /usr/local/bin/k3s
+      when:
+        - k3s_selinux_enabled | default(true) | bool
+        - k3s_version not in k3s_current_version.stdout | default('')
+      changed_when: "'Relabeled' in restorecon_k3s.stdout | default('')"
+      register: restorecon_k3s
+      failed_when: false
+
     - name: Remove temporary K3s binary
       ansible.builtin.file:
         path: /tmp/k3s-{{ k3s_version }}
@@ -92,3 +148,280 @@
       register: k3s_new_version
       changed_when: false
       failed_when: k3s_version not in k3s_new_version.stdout
+
+- name: Ensure k3s-selinux package is installed
+  ansible.builtin.package:
+    name: k3s-selinux
+    state: present
+  when: k3s_selinux_enabled | default(true) | bool
+  failed_when: false
+  tags: [k3s, selinux]
+
+- name: Enable container_manage_cgroup SELinux boolean
+  ansible.builtin.command: setsebool -P container_manage_cgroup 1
+  when: k3s_selinux_enabled | default(true) | bool
+  changed_when: false
+  failed_when: false
+  tags: [k3s, selinux]
+
+# Container bind mounts need container_file_t. Patterns use the /mnt path:
+# Fedora Atomic symlinks /mnt -> /var/mnt and SELinux's file_contexts.subs
+# maps /var/mnt back to /mnt, so restorecon matches both spellings.
+- name: Ensure SELinux fcontexts for container host paths
+  ansible.builtin.command:
+    argv:
+      - semanage
+      - fcontext
+      - -a
+      - -t
+      - container_file_t
+      - "{{ item }}"
+  loop: "{{ k3s_selinux_fcontexts }}"
+  when: k3s_selinux_enabled | default(true) | bool
+  register: k3s_fcontext_add
+  failed_when: false
+  changed_when: k3s_fcontext_add.rc == 0
+  tags: [k3s, selinux]
+
+- name: Modify SELinux fcontexts that already exist
+  ansible.builtin.command:
+    argv:
+      - semanage
+      - fcontext
+      - -m
+      - -t
+      - container_file_t
+      - "{{ item.item }}"
+  loop: "{{ k3s_fcontext_add.results | default([]) }}"
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - item.rc | default(0) != 0
+  register: k3s_fcontext_mod
+  failed_when: false
+  changed_when: k3s_fcontext_mod.rc == 0
+  tags: [k3s, selinux]
+
+- name: Restore SELinux labels on container host paths
+  ansible.builtin.command:
+    argv: "{{ ['restorecon', '-Rv'] + k3s_container_paths }}"
+  vars:
+    k3s_container_paths: >-
+      {{ k3s_container_fcontexts
+         | map('regex_replace', '\(/\.\*\)\?$', '')
+         | list }}
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - k3s_container_paths | length > 0
+  register: k3s_container_restorecon
+  changed_when: "'Relabeled' in k3s_container_restorecon.stdout | default('')"
+  failed_when: false
+  tags: [k3s, selinux]
+
+- name: Ensure SELinux fcontext for /etc/rancher
+  ansible.builtin.command: semanage fcontext -a -t container_config_t "/etc/rancher(/.*)?"
+  when: k3s_selinux_enabled | default(true) | bool
+  register: k3s_etc_fcontext_add
+  failed_when: false
+  changed_when: k3s_etc_fcontext_add.rc == 0
+  tags: [k3s, selinux]
+
+# Local overrides like /usr/local/bin/k3s → bin_t can beat the packaged
+# /usr/local/s?bin/k3s → container_runtime_exec_t rule (seen on Alma agents).
+- name: Ensure SELinux fcontext for /usr/local/bin/k3s
+  ansible.builtin.command: semanage fcontext -a -t container_runtime_exec_t "/usr/local/bin/k3s"
+  when: k3s_selinux_enabled | default(true) | bool
+  register: k3s_bin_fcontext_add
+  failed_when: false
+  changed_when: k3s_bin_fcontext_add.rc == 0
+  tags: [k3s, selinux]
+
+- name: Modify SELinux fcontext for /usr/local/bin/k3s if already present
+  ansible.builtin.command: semanage fcontext -m -t container_runtime_exec_t "/usr/local/bin/k3s"
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - k3s_bin_fcontext_add.rc | default(0) != 0
+  register: k3s_bin_fcontext_mod
+  failed_when: false
+  changed_when: k3s_bin_fcontext_mod.rc == 0
+  tags: [k3s, selinux]
+
+# k3s-selinux ships /var/run/k3s → container_var_run_t, but on modern systems
+# /var/run ≡ /run and matchpathcon resolves /run/k3s to var_run_t unless explicit.
+- name: Ensure SELinux fcontext for /run/k3s
+  ansible.builtin.command: semanage fcontext -a -t container_var_run_t "/run/k3s(/.*)?"
+  when: k3s_selinux_enabled | default(true) | bool
+  register: k3s_run_fcontext_add
+  failed_when: false
+  changed_when: k3s_run_fcontext_add.rc == 0
+  tags: [k3s, selinux]
+
+- name: Modify SELinux fcontext for /run/k3s if already present
+  ansible.builtin.command: semanage fcontext -m -t container_var_run_t "/run/k3s(/.*)?"
+  when:
+    - k3s_selinux_enabled | default(true) | bool
+    - k3s_run_fcontext_add.rc | default(0) != 0
+  register: k3s_run_fcontext_mod
+  failed_when: false
+  changed_when: k3s_run_fcontext_mod.rc == 0
+  tags: [k3s, selinux]
+
+# The data disk is mounted with nofail so a missing disk never blocks boot.
+# Without this guard k3s would start against the empty mountpoint and write
+# PVCs to the root filesystem, where they look healthy until the disk returns.
+# RequiresMountsFor= makes k3s wait for the mount unit (and stay down if the
+# disk is absent) while the host itself remains bootable and SSH-recoverable.
+- name: Verify the k3s local-path data disk is actually mounted
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --noheadings
+      - --output
+      - TARGET
+      - --mountpoint
+      - "{{ k3s_storage_mount }}"
+  register: k3s_storage_mount_check
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Fail before touching local-path when the data disk is missing
+  ansible.builtin.assert:
+    that:
+      - k3s_storage_mount_check.rc | default(1) == 0
+    fail_msg: >-
+      {{ k3s_storage_mount }} is not mounted. k3s local-path lives below it,
+      so continuing would write PVCs to the root filesystem. Mount the data
+      disk and rerun. nofail keeps this host bootable and reachable while
+      k3s stays down.
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Keep local-path under the dedicated data disk
+  ansible.builtin.assert:
+    that:
+      - k3s_local_path_storage.startswith(k3s_storage_mount ~ '/')
+    fail_msg: >-
+      k3s_local_path_storage ({{ k3s_local_path_storage }}) is not below
+      k3s_storage_mount ({{ k3s_storage_mount }}). Fix the vars before k3s
+      writes local-path data to the wrong filesystem.
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Read the data disk fstab options
+  ansible.builtin.command:
+    argv:
+      - awk
+      - -v
+      - "m={{ k3s_storage_mount }}"
+      - '$1 !~ /^#/ && $2 == m { print $4; exit }'
+      - /etc/fstab
+  register: k3s_storage_fstab_options
+  changed_when: false
+  check_mode: false
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+# nofail is what lets a missing data disk leave the host in multi-user/SSH
+# instead of dropping to emergency mode. A mount unit defined elsewhere has
+# no fstab line; only validate an entry that actually exists.
+- name: Keep the data disk optional at boot
+  ansible.builtin.assert:
+    that:
+      - (k3s_storage_fstab_options.stdout | trim | length) == 0
+        or 'nofail' in (k3s_storage_fstab_options.stdout | trim).split(',')
+    fail_msg: >-
+      The fstab entry for {{ k3s_storage_mount }} must keep nofail. Without it
+      a missing data disk blocks local-fs and removes the SSH recovery path.
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Ensure the k3s storage drop-in directory exists
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ k3s_storage_service }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Gate k3s startup on the local-path data disk
+  ansible.builtin.template:
+    src: 10-storage.conf.j2
+    dest: "/etc/systemd/system/{{ k3s_storage_service }}.service.d/10-storage.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: reload systemd for k3s storage
+  when: k3s_storage_mount | length > 0
+  tags: [k3s, local-path, storage]
+
+- name: Remove the storage dependency when no dedicated disk is configured
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ k3s_storage_service }}.service.d/10-storage.conf"
+    state: absent
+  notify: reload systemd for k3s storage
+  when: k3s_storage_mount | length == 0
+  tags: [k3s, local-path, storage]
+
+# Restic's DaemonSet hostPath is /var/lib/rancher/k3s/storage (type Directory),
+# so the path has to exist before the pod can start. London uses that directory
+# as its local-path root. Bazzite's PVCs live on the data disk, so the k3s path
+# becomes a symlink and the cluster-wide DaemonSet sees them too.
+- name: Ensure local-path storage directory exists
+  ansible.builtin.file:
+    path: "{{ k3s_local_path_storage }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [k3s, local-path]
+
+# One step: a gap between rmdir and ln lets kubelet recreate the empty
+# directory, and the file module then refuses to replace it.
+- name: Point the restic hostPath at the local-path root
+  ansible.builtin.command:
+    argv:
+      - /bin/bash
+      - -c
+      - |
+        set -euo pipefail
+        dest=/var/lib/rancher/k3s/storage
+        src=$1
+        if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$src" ]; then
+          echo unchanged
+          exit 0
+        fi
+        if [ -e "$dest" ] && [ ! -L "$dest" ]; then
+          if [ ! -d "$dest" ] || [ -n "$(ls -A "$dest")" ]; then
+            echo "$dest is not an empty directory, refusing to replace it with a symlink to $src" >&2
+            exit 1
+          fi
+          rmdir "$dest"
+        fi
+        ln -sfn "$src" "$dest"
+        echo changed
+      - _
+      - "{{ k3s_local_path_storage }}"
+  register: k3s_storage_link
+  changed_when: k3s_storage_link.stdout | trim == 'changed'
+  when: k3s_local_path_storage != '/var/lib/rancher/k3s/storage'
+  tags: [k3s, local-path]
+
+- name: Restore SELinux labels on k3s paths
+  ansible.builtin.command: >
+    restorecon -Rv
+    /usr/local/bin/k3s
+    /etc/rancher
+    /run/k3s
+    /var/run/k3s
+    /var/lib/kubelet
+    /var/lib/rancher/k3s
+    {% if k3s_local_path_storage is defined %}{{ k3s_local_path_storage }}{% endif %}
+  when: k3s_selinux_enabled | default(true) | bool
+  register: k3s_restorecon
+  changed_when: "'Relabeled' in k3s_restorecon.stdout | default('')"
+  failed_when: false
+  tags: [k3s, selinux]

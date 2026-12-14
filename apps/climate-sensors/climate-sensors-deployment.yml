@@ -1,0 +1,155 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: climate-sensors
+  labels:
+    app.kubernetes.io/name: climate-sensors
+    app.kubernetes.io/part-of: homelab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: climate-sensors
+  template:
+    metadata:
+      labels:
+        app: climate-sensors
+    spec:
+      automountServiceAccountToken: false
+      # BlueZ is reached through the host's D-Bus socket (hostPath), not the network,
+      # so the pod keeps a cluster IP. hostNetwork would give it the LAN address,
+      # which cloudflared on the London nodes cannot route to (502).
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - bazzite
+      initContainers:
+        # Pinned bleak installed into an emptyDir at pod start (no custom image to build).
+        - name: install-deps
+          image: python:3.15-alpine
+          command:
+            - python3
+            - -m
+            - pip
+            - install
+            - --disable-pip-version-check
+            - --no-input
+            - --no-cache-dir
+            - --target
+            - /deps
+            - bleak==3.1.0
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          volumeMounts:
+            - name: deps
+              mountPath: /deps
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+      containers:
+        - name: climate-sensors
+          image: python:3.15-alpine
+          command: ["python3", "/app/climate_sensors.py"]
+          ports:
+            - containerPort: 8097
+              name: http
+          env:
+            - name: TZ
+              value: Europe/Zurich
+            - name: PYTHONPATH
+              value: /deps
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: DB_PATH
+              value: /data/readings.db
+            - name: PORT
+              value: "8097"
+            - name: WRITE_INTERVAL
+              value: "60"
+            - name: RETENTION_DAYS
+              value: "90"
+            # Assignment from RSSI on 2026-12-13: strongest-signal sensor is the Living Room.
+            # Swap these names if the rooms are the other way round.
+            - name: SENSOR_NAMES
+              value: "E7:2E:00:81:24:34=Living Room,E7:2E:00:40:50:C4=Bed Room"
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+            - name: deps
+              mountPath: /deps
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: dbus
+              mountPath: /run/dbus
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            # Runs as root only to reach the host's D-Bus socket (BlueZ).
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8097
+            initialDelaySeconds: 20
+            periodSeconds: 60
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8097
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            timeoutSeconds: 5
+      volumes:
+        - name: script
+          configMap:
+            name: climate-sensors-script
+        - name: deps
+          emptyDir:
+            sizeLimit: 128Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: climate-sensors-data
+        - name: dbus
+          hostPath:
+            path: /run/dbus
+            type: Directory

@@ -1,0 +1,163 @@
+---
+- name: Assert agent public key is configured
+  ansible.builtin.assert:
+    that:
+      - beszel_agent_public_key | length > 0
+      - beszel_agent_hub_url | length > 0
+    fail_msg: >-
+      Set beszel_agent_public_key and beszel_agent_hub_url in
+      group_vars/all.yml before rolling out agents.
+  tags: [beszel]
+
+- name: Decrypt Beszel agent token
+  ansible.builtin.command:
+    argv:
+      - sops
+      - -d
+      - --input-type
+      - dotenv
+      - --output-type
+      - dotenv
+      - "{{ playbook_dir }}/secrets.enc.env"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+  check_mode: false
+  no_log: true
+  register: beszel_agent_sops
+  tags: [beszel]
+
+- name: Publish Beszel agent token
+  ansible.builtin.set_fact:
+    beszel_agent_token: "{{ (beszel_agent_sops.stdout | regex_search('(?m)^BESZEL_AGENT_TOKEN=(.+)$', '\\1'))[0] }}"
+  delegate_to: localhost
+  delegate_facts: true
+  become: false
+  run_once: true
+  no_log: true
+  tags: [beszel]
+
+- name: Use Beszel agent token on this host
+  ansible.builtin.set_fact:
+    beszel_agent_token: "{{ hostvars['localhost']['beszel_agent_token'] }}"
+  no_log: true
+  tags: [beszel]
+
+- name: Assert Beszel agent token is present
+  ansible.builtin.assert:
+    that: beszel_agent_token | length > 0
+    fail_msg: BESZEL_AGENT_TOKEN is missing from servers/ansible/secrets.enc.env.
+  tags: [beszel]
+
+- name: Create beszel system group
+  ansible.builtin.group:
+    name: beszel
+    system: true
+  tags: [beszel]
+
+- name: Create beszel system user
+  ansible.builtin.user:
+    name: beszel
+    group: beszel
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+  tags: [beszel]
+
+- name: Ensure Beszel agent data directory
+  ansible.builtin.file:
+    path: /var/lib/beszel-agent
+    state: directory
+    owner: beszel
+    group: beszel
+    mode: "0755"
+  when: beszel_agent_fingerprint | default('') | length > 0
+  tags: [beszel]
+
+- name: Pin Beszel fingerprint
+  ansible.builtin.copy:
+    dest: /var/lib/beszel-agent/fingerprint
+    content: "{{ beszel_agent_fingerprint }}\n"
+    owner: beszel
+    group: beszel
+    mode: "0644"
+  when: beszel_agent_fingerprint | default('') | length > 0
+  notify: Restart beszel-agent
+  tags: [beszel]
+
+- name: Download beszel-agent {{ beszel_agent_version }} release tarball
+  when: beszel_agent_image | default('') | length == 0
+  ansible.builtin.get_url:
+    url: >-
+      https://github.com/henrygd/beszel/releases/download/v{{ beszel_agent_version }}/beszel-agent_linux_{{
+      'amd64' if ansible_facts.architecture == 'x86_64' else 'arm64' }}.tar.gz
+    dest: "/tmp/beszel-agent-{{ beszel_agent_version }}.tar.gz"
+    mode: "0644"
+    checksum: "sha256:{{ beszel_agent_checksums[ansible_facts.architecture] }}"
+  register: beszel_agent_archive
+  tags: [beszel]
+
+- name: Stop beszel-agent before replacing the binary
+  ansible.builtin.systemd:
+    name: beszel-agent
+    state: stopped
+  when: beszel_agent_archive.changed | default(false)
+  failed_when: false
+  tags: [beszel]
+
+- name: Install beszel-agent binary from the release tarball
+  when: beszel_agent_image | default('') | length == 0
+  ansible.builtin.unarchive:
+    src: "/tmp/beszel-agent-{{ beszel_agent_version }}.tar.gz"
+    dest: /usr/local/bin
+    remote_src: true
+    mode: "0755"
+    owner: root
+    group: root
+  notify: Restart beszel-agent
+  tags: [beszel]
+
+- name: Clean up downloaded tarball
+  ansible.builtin.file:
+    path: "/tmp/beszel-agent-{{ beszel_agent_version }}.tar.gz"
+    state: absent
+  when: beszel_agent_image | default('') | length == 0
+  tags: [beszel]
+
+- name: Install beszel-agent binary from a container image
+  when: beszel_agent_image | default('') | length > 0
+  ansible.builtin.shell: |
+    set -euo pipefail
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    podman pull {{ beszel_agent_image | quote }}
+    cid=$(podman create {{ beszel_agent_image | quote }})
+    podman cp "$cid":/agent "$tmp/beszel-agent"
+    podman rm "$cid" >/dev/null
+    systemctl stop beszel-agent || true
+    install -m 0755 "$tmp/beszel-agent" /usr/local/bin/beszel-agent
+  args:
+    executable: /bin/bash
+  changed_when: true
+  notify: Restart beszel-agent
+  tags: [beszel]
+
+- name: Deploy beszel-agent systemd unit
+  ansible.builtin.template:
+    src: beszel-agent.service.j2
+    dest: /etc/systemd/system/beszel-agent.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart beszel-agent
+  no_log: true
+  tags: [beszel, config]
+
+- name: Enable and start beszel-agent
+  ansible.builtin.systemd:
+    name: beszel-agent
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: [beszel]

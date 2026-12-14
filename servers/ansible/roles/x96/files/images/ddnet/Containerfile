@@ -1,0 +1,12 @@
+# DDNet (Teeworlds mod) server from Debian packages. Rebuilt weekly by x96-rebuild-images.
+FROM docker.io/library/debian:13-slim
+# ca-certificates: registering with master1.ddnet.org is HTTPS.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ddnet-server ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --home-dir /data --shell /usr/sbin/nologin ddnet
+USER ddnet
+ENV HOME=/data
+WORKDIR /data
+EXPOSE 8303/udp
+ENTRYPOINT ["/usr/games/DDNet-Server", "-f", "/etc/ddnet/server.cfg"]

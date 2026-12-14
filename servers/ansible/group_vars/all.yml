@@ -3,7 +3,9 @@
 apply_security_updates: true
 configure_tailscale: true
 kubecolor_install: true
-zram_enable: true
+# Prefer zswap + disk swap (Chris Down). zram left disabled to avoid LRU inversion.
+zram_enable: false
+zswap_enable: true
 
 ansible_ssh_private_key_file: ~/.ssh/id_rsa_kubernetes
 ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new"
@@ -18,20 +20,64 @@ crowdsec_collections:
 # Firewall configuration
 firewall_enable: true
 
-# Public clients allowed to bootstrap/join K3s over the WAN API endpoint.
-# Keep this narrow: these IPs only get 6443/tcp, not node-to-node ports.
+# Public clients allowed to bootstrap/join K3s over the WAN API endpoint and
+# use SSH as a fallback when Tailscale is unavailable.
 firewall_k3s_api_extra_allowed_ips:
   - 84.226.17.204
 
+# Metrics-server runs as a pod and must reach every node's kubelet API.
+# Kubelet authentication and authorization still protect the endpoint.
+firewall_kubelet_allowed_pod_cidrs:
+  - 10.42.0.0/16
+
+# In-cluster API clients (ArgoCD, Reloader, Homepage, ...) dial kubernetes.default,
+# which kube-proxy DNATs to the control plane's advertise-address. Pods on the
+# control-plane node arrive on cni0, not tailscale0, so they need their own rule.
+firewall_k3s_api_allowed_pod_cidrs:
+  - 10.42.0.0/16
+
+# Extra WAN peers for cluster members that are not Ansible-managed (e.g. bazzite/home).
+# Included in Flannel WireGuard + node allowlists.
+firewall_extra_peer_ips:
+  - 84.226.17.204
+
+# Beszel agent (hub runs in-cluster in the beszel namespace).
+# Public key is the hub's ed25519 key. The universal token is in secrets.enc.env.
+# Hosts cannot resolve cluster DNS, and the public hostname is behind Cloudflare
+# Access, so agents dial the pinned ClusterIP from apps/beszel/beszel-service.yml.
+beszel_agent_version: "0.21.0"
+beszel_agent_hub_url: "http://10.43.103.22:8090"
+beszel_agent_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL3PcABywwDSPHfxx/S6FTRzdtj03kenK0E8oJd0oPHo"
+
+# GitOps runner on the X96 (roles/x96/tasks/gitops.yml). Its key is created
+# there; the OpenStick and the X96 accept it only from these addresses.
+homelab_gitops_runner_ip: 192.168.1.116
+homelab_gitops_ssh_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9990n9vBm0XhrDbJacUC4CLk2RtOJwLn0PX2ot//0F homelab-gitops@x96"
+
 # Tool versions
-k9s_version: "v0.32.7"
+k9s_version: "v0.51.0"
+k3s_version: "v1.36.2+k3s1"
+
+# V2: embedded SQLite on single server (bazzite). Set to 'etcd' only for legacy HA.
+k3s_datastore: sqlite
+
+# local-path PVC root. Restic mounts /var/lib/rancher/k3s/storage on every node.
+# k3s-common symlinks that path here when a host overrides it (bazzite data disk).
+k3s_local_path_storage: /var/lib/rancher/k3s/storage
 
 # System tuning
-tailscale_mtu: 1280
+# 1200 avoids TLS ClientHello blackholes on agent→API over Tailscale/WG paths.
+tailscale_mtu: 1200
 journal_max_use: "2G"
 journal_runtime_max_use: "512M"
 journal_max_retention: "1month"
 journal_max_file_sec: "1week"
 
-# ELRepo
-elrepo_rpm_url: "https://www.elrepo.org/elrepo-release-10.el10.elrepo.noarch.rpm"
+# Chrony: allow Tailscale peers to use this node as NTP when public UDP/123
+# is blocked (seen on Pandahost California VPSes). Skipped automatically on
+# client-only chrony builds that lack +NTP.
+chrony_allow_cidrs:
+  - 100.64.0.0/10
+# Fallback NTP servers over Tailscale (london control-plane / workers with public NTP).
+chrony_extra_servers:
+  - 100.79.162.75

@@ -1,0 +1,27 @@
+# Tor Snowflake proxy: relays WebRTC from censored users to Tor's Snowflake bridges.
+# Outbound only; not an exit. Host network so ICE/NAT traversal sees the real interface.
+# UserNS=auto puts it at UID >= 2^31-1, which nftables keeps off private ranges.
+[Container]
+Image=docker.io/thetorproject/snowflake-proxy:v2.15.4
+Network=host
+# Metrics stay on loopback; snowflake-stats.socket serves them to the LAN as JSON.
+# Traffic counters only update at each summary, hence 10m rather than the 1h default.
+Exec=-capacity {{ x96_snowflake_capacity }} -summary-interval 10m -metrics -metrics-address 127.0.0.1 -metrics-port {{ x96_snowflake_metrics_port }}
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+# Static busybox: dynamic /bin/busybox cannot exec under UserNS=auto (missing loader).
+Volume=/usr/local/libexec/homelab-busybox:/bin/busybox:ro
+ReadOnly=true
+HealthCmd=["/bin/busybox","wget","-q","-O","/dev/null","http://127.0.0.1:{{ x96_snowflake_metrics_port }}/debug/vars"]
+HealthInterval=5m
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
+[Service]
+MemoryMax=256M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target

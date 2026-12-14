@@ -1,0 +1,27 @@
+# Image built locally by x96-rebuild-images (files/images/ddnet).
+[Container]
+Image=localhost/x96/ddnet:13
+Network=games.network
+PublishPort=8303:8303/udp
+Volume=/var/lib/ddnet:/data:U
+Volume=/etc/x96/games/ddnet.cfg:/etc/ddnet/server.cfg:ro
+UserNS=auto
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+# Games bridge is IPv4-only but the kernel still gives link-local IPv6; DDNet
+# then burns register attempts on IPv6 masters. Force IPv4 inside the netns.
+Sysctl=net.ipv6.conf.all.disable_ipv6=1
+Sysctl=net.ipv6.conf.default.disable_ipv6=1
+HealthCmd=["/bin/bash","-lc","grep -qi ':206F ' /proc/net/udp"]
+HealthInterval=5m
+HealthRetries=3
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthOnFailure=kill
+[Service]
+MemoryMax=256M
+Restart=always
+RestartSec=10s
+[Install]
+WantedBy=multi-user.target

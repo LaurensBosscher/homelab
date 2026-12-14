@@ -1,0 +1,10 @@
+[Unit]
+Description=K3s certificate auto-renewal check
+After=k3s.service
+Wants=k3s.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/k3s-cert-check.sh
+StandardOutput=journal
+StandardError=journal

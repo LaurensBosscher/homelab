@@ -1,0 +1,15 @@
+---
+# Directory of quadlet units (*.container, *.network, *.volume, ... and
+# <unit>.d/ drop-ins). Every file is rendered as a template into quadlets_dest.
+quadlets_src: ""
+# Optional per-service config files: <service>/<path> is rendered to
+# {{ quadlets_config_dest }}/<service>/<path> and restarts <service>.service
+# when it changes. Ignored when the directory does not exist.
+quadlets_config_src: ""
+quadlets_dest: /etc/containers/systemd
+quadlets_config_dest: /etc/quadlets
+# Files this role installed. A unit that leaves the source directory is stopped
+# and deleted; files the role never installed are left alone.
+quadlets_state_file: /var/lib/homelab-gitops/quadlets.json
+# A restarted container must stay active, without restarting, this long.
+quadlets_settle_seconds: 30

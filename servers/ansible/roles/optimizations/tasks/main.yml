@@ -11,25 +11,38 @@
     k8s_low_mem_threshold_gb: 12
   tags: [optimizations]
 
-- name: Calculate dynamic min_free_kbytes 512 MB
+# 512 MB reserved on a 4.8 GB node is 10% of RAM held back from use and
+# forces premature kswapd wakeups; scale the reservation with node size.
+- name: Set min_free_kbytes for low-memory systems (< 12 GB)
   ansible.builtin.set_fact:
-    vm_min_free_kbytes: 524288
+    vm_min_free_kbytes: 262144
+  when: total_mem_gb | int < k8s_low_mem_threshold_gb | int
   tags: [optimizations]
 
+- name: Set min_free_kbytes for normal/high-memory systems (>= 12 GB)
+  ansible.builtin.set_fact:
+    vm_min_free_kbytes: 524288
+  when: total_mem_gb | int >= k8s_low_mem_threshold_gb | int
+  tags: [optimizations]
+
+# With zswap + disk swap on SSD/NVMe-class storage, anon vs file reclaim
+# cost is similar — keep equality (100). On clearly spinning disks, lower.
 - name: Set vm parameters for low-memory systems (< 12 GB)
   ansible.builtin.set_fact:
-    vm_swappiness: "60"
+    vm_swappiness: "100"
     vm_dirty_ratio: "10"
     vm_dirty_background_ratio: "3"
+    vm_page_cluster: "1"
     queue_depth: "32"
   when: total_mem_gb | int < k8s_low_mem_threshold_gb | int
   tags: [optimizations]
 
 - name: Set vm parameters for normal/high-memory systems (>= 12 GB)
   ansible.builtin.set_fact:
-    vm_swappiness: "60"
+    vm_swappiness: "100"
     vm_dirty_ratio: "15"
     vm_dirty_background_ratio: "5"
+    vm_page_cluster: "1"
     queue_depth: "256"
   when: total_mem_gb | int >= k8s_low_mem_threshold_gb | int
   tags: [optimizations]
@@ -67,8 +80,8 @@
       include=virtual-guest
 
       [sysctl]
-      # With ZRAM, we can swap more aggressively (higher swappiness) to compress stale memory
-      # and free up RAM for active workloads, as ZRAM latency is much lower than disk I/O.
+      # zswap + disk swap: equality of anon/file reclaim on SSD-class storage.
+      # (Chris Down — swap is for reclaim equality, not "emergency RAM".)
       vm.swappiness = {{ vm_swappiness }}
       
       # Start writing dirty pages to disk earlier to avoid large I/O spikes
@@ -88,8 +101,9 @@
       # Trigger kswapd earlier to smooth out memory reclamation spikes
       vm.watermark_scale_factor = 200
       
-      # Disable swap prefetching; ZRAM is CPU-bound not I/O-bound, so read-ahead is overhead
-      vm.page-cluster = 0
+      # Mild swap readahead for disk-backed spill (zswap absorbs most hot pages).
+      # Avoid the old zram-oriented page-cluster=0 and the disk default of 3.
+      vm.page-cluster = {{ vm_page_cluster | default(1) }}
       
       # Do not panic on OOM; let the OOM killer pick a process (usually a pod) to kill
       vm.panic_on_oom = 0
@@ -110,6 +124,20 @@
   tags: [optimizations]
   register: tuned_profile_created
 
+# Orphan drop-ins from the pre-tuned era. Tuned's sysctl plugin reapplies
+# /etc/sysctl.d on top of the profile, so any vm.* key here silently wins
+# over kubernetes-node (this caused the 10/60/100/180 swappiness scatter).
+- name: Remove orphan sysctl drop-ins shadowing the tuned profile
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/sysctl.d/99-kubernetes-optimizations.conf
+    - /etc/sysctl.d/99-swap-tune.conf
+  become: true
+  tags: [optimizations]
+  register: orphan_sysctl_removed
+
 - name: Check active tuned profile
   ansible.builtin.command: tuned-adm active
   register: current_tuned_profile
@@ -124,6 +152,7 @@
   become: true
   when: >
     tuned_profile_created.changed or
+    orphan_sysctl_removed.changed or
     'Current active profile: kubernetes-node' not in current_tuned_profile.stdout
   tags: [optimizations]
 

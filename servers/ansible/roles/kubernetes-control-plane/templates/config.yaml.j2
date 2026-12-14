@@ -1,50 +1,71 @@
+# Server: Flannel over physical/WAN iface — never Tailscale.
+# For bazzite: node-ip=LAN, node-external-ip=cluster_wan_ip (public).
 flannel-backend: wireguard-native
 flannel-external-ip: true
 flannel-iface: {{ cluster_network_interface }}
+# Overrides the generated wireguard-native config to add a preshared key
+# (k3s-common writes this file). Every node must use the same key.
+flannel-conf: {{ k3s_flannel_conf_path }}
 
 prefer-bundled-bin: true
 
-node-external-ip: {{ cluster_network_ip }}  # Advertises cluster network IP for external access
+# nodeAffinity in every app manifest is pinned to the inventory name. Without an
+# explicit node-name, k3s derives it from the hostname: renaming the host (or a
+# hostname that picks up a ".lan" suffix) registers a second node and every
+# pinned pod becomes unschedulable.
+node-name: {{ inventory_hostname }}
 
-# Disable Traefik (use your own ingress controller)
-disable: traefik
+node-ip: {{ cluster_network_ip }}
+node-external-ip: {{ cluster_external_ip | default(cluster_wan_ip | default(cluster_network_ip)) }}
+# Advertise an address other nodes/pods can actually reach. Home LAN node-ip is
+# not routable from London VPS agents; kubernetes Endpoints use advertise-address,
+# so prefer Tailscale (admin plane) when present. Agents already join via it.
+advertise-address: {{ tailscale_ip if (tailscale_ip is defined and tailscale_ip) else cluster_network_ip }}
+
+tls-san:
+  - {{ cluster_network_ip }}
+  - {{ cluster_external_ip | default(cluster_wan_ip | default(cluster_network_ip)) }}
+{% if tailscale_ip is defined and tailscale_ip and tailscale_ip != cluster_network_ip %}
+  - {{ tailscale_ip }}
+{% endif %}
+  - {{ inventory_hostname }}
+
+# Disable bundled components (use the managed Prometheus stack for metrics-server)
+# servicelb (Klipper LB) is unused: all Services are ClusterIP behind
+# Cloudflare Tunnels (no type: LoadBalancer anywhere in the repo).
+disable: [traefik, metrics-server, servicelb]
 
 # Enable secret encryption at rest
 secrets-encryption: true
 
-# etcd tunings for high-latency multi-region WAN cluster
+{% if (k3s_datastore | default('sqlite')) == 'etcd' %}
+# etcd tunings for high-latency multi-region WAN cluster (V1)
 etcd-arg:
-  - 'log-level=warn'  # Since etcd logs end-up mixed with the K3S logs make it less verbose
-
-  # WAN optimizations - increased timeouts for cross-region latency
-  - "heartbeat-interval=500"             # Default 100ms, increased for WAN latency
-  - "election-timeout=5000"              # Default 1000ms, increased for WAN latency
-  - "grpc-keepalive-interval=30000"      # 30s keepalive for WAN connections
-  - "grpc-keepalive-timeout=20000"       # 20s timeout
-
-  # Optional: speeds up large snapshot transfers a lot (K3s ≥ v1.21.5)
-  - "max-request-bytes=10485760"         # 10 MiB instead of ~1.5 MiB
-  - "warning-apply-duration=750000000"   # 750ms warning threshold
-
-  # PREVENTS DATABASE BLOAT: Auto-compact revisions older than 1 hour
-  # Without this, etcd keeps ALL historical revisions forever
-  # 1h = good balance for hobby cluster (keeps history for debugging, prevents unbounded growth)
+  - 'log-level=warn'
+  - "heartbeat-interval=500"
+  - "election-timeout=5000"
+  - "grpc-keepalive-interval=30000"
+  - "grpc-keepalive-timeout=20000"
+  - "max-request-bytes=10485760"
+  - "warning-apply-duration=750000000"
   - "auto-compaction-retention=1h"
   - "auto-compaction-mode=periodic"
 
-  # Keep default 2GB quota - you hit 900MB, so 2GB gives 2x headroom
-  # Only increase if you consistently hit quota alarms
-
-# Automated etcd snapshots (backup + size management)
-etcd-snapshot-schedule-cron: "0 */12 * * *"  # Every 12 hours (reasonable for hobby)
-etcd-snapshot-retention: 5
+etcd-snapshot-schedule-cron: "0 */12 * * *"
+etcd-snapshot-retention: 3
+{% else %}
+# V2 default: embedded SQLite. Do not set etcd-arg / etcd-snapshot-*.
+# Back up /var/lib/rancher/k3s/server/db/ + server/token via restic.
+{% endif %}
 
 kube-controller-manager-arg:
-  - "node-monitor-period=10s"
-  - "node-monitor-grace-period=60s"
+  # Homelab-sensible defaults: slower node monitoring means less lease/status
+  # churn on 7 nodes, and a generous grace period avoids false pod evictions
+  # on transient network blips. Defaults (5s/40s) are for fleet clusters.
+  - "node-monitor-period=20s"
+  - "node-monitor-grace-period=120s"
 
 # Enable SchedulerAsyncAPICalls for higher scheduler throughput (Beta in 1.34+)
-# Better responsiveness in clusters with heavy scheduling load
 kube-scheduler-arg:
   - "feature-gates=SchedulerAsyncAPICalls=true"
 

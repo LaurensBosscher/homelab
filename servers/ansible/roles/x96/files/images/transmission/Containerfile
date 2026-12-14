@@ -1,0 +1,23 @@
+# Transmission daemon and web UI from Debian packages. Rebuilt weekly by x96-rebuild-images.
+# Backports: trixie itself only has a 4.1.0 beta. deb.debian.org stalls from this box;
+# ftp.ch.debian.org (ETH Zurich) answers.
+FROM docker.io/library/debian:13-slim
+RUN sed -i 's|http://deb.debian.org/debian|http://ftp.ch.debian.org/debian|g' \
+      /etc/apt/sources.list.d/debian.sources \
+ && printf '%s\n' \
+      'Types: deb' \
+      'URIs: http://ftp.ch.debian.org/debian' \
+      'Suites: trixie-backports' \
+      'Components: main' \
+      'Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp' \
+      > /etc/apt/sources.list.d/backports.sources \
+ && apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends -t trixie-backports \
+      transmission-daemon ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+USER debian-transmission
+ENV HOME=/data
+WORKDIR /data
+EXPOSE 9091/tcp 51413/tcp 51413/udp
+# The repo's settings (mounted read-only) replace the daemon's copy at each start.
+ENTRYPOINT ["/bin/sh", "-c", "mkdir -p /data/config /data/downloads && cp /etc/transmission/settings.json /data/config/settings.json && exec transmission-daemon --foreground --config-dir /data/config"]

@@ -1,0 +1,25 @@
+# Managed by Ansible (roles/x96). One instance per connection to snowflake-stats.socket.
+[Unit]
+Description=Snowflake proxy stats (JSON) for one client
+
+[Service]
+ExecStart=/usr/local/libexec/snowflake-stats http://127.0.0.1:{{ x96_snowflake_metrics_port }}/internal/metrics
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+RuntimeMaxSec=15s
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=64M

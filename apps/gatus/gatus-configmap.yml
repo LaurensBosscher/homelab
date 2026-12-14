@@ -10,6 +10,17 @@ data:
       type: sqlite
       path: /data/data.db
 
+    alerting:
+      telegram:
+        # Values come from Secret telegram-bot (SealedSecret)
+        token: "${TELEGRAM_BOT_TOKEN}"
+        id: "${TELEGRAM_CHAT_ID}"
+        default-alert:
+          enabled: true
+          failure-threshold: 3
+          success-threshold: 2
+          send-on-resolved: true
+
     endpoints:
       - name: laurensbosscher.nl
         group: external
@@ -37,11 +48,12 @@ data:
 
       - name: homepage
         group: core
-        url: "http://homepage.homepage.svc.cluster.local:3000"
+        # In-cluster call without Host returns 400; Go also ignores Host header overrides.
+        url: "https://home.bosscher.ch"
         interval: 5m
         conditions:
           - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 1000"
+          - "[RESPONSE_TIME] < 2500"
 
       - name: argocd
         group: cluster
@@ -53,25 +65,48 @@ data:
           - "[STATUS] == 200"
           - "[CERTIFICATE_EXPIRATION] > 168h"
 
-      - name: longhorn
+      - name: kite
         group: cluster
-        url: "http://longhorn-frontend.longhorn-system.svc.cluster.local:80"
+        url: "http://kite.kite.svc.cluster.local:8080"
         interval: 5m
         conditions:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 1000"
 
-      - name: kite
+      - name: zeroclaw
         group: cluster
-        url: "http://kite.kube-system.svc.cluster.local:8080"
+        url: "http://zeroclaw.zeroclaw.svc.cluster.local:42617"
         interval: 5m
         conditions:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 1000"
+
+      - name: blocky
+        group: cluster
+        url: "10.43.0.53"
+        interval: 5m
+        dns:
+          query-name: example.com
+          query-type: A
+        conditions:
+          - "[DNS_RCODE] == NOERROR"
+          - "[RESPONSE_TIME] < 2000"
+
+      - name: cluster-dns
+        group: cluster
+        url: "10.43.0.10"
+        interval: 5m
+        dns:
+          query-name: example.com
+          query-type: A
+        conditions:
+          - "[DNS_RCODE] == NOERROR"
+          - "[RESPONSE_TIME] < 2000"
 
       - name: gatus
         group: cluster
-        url: "http://gatus.gatus.svc.cluster.local:8080"
+        # Localhost avoids ClusterIP self-hairpin races right after restart.
+        url: "http://127.0.0.1:8080"
         interval: 5m
         conditions:
           - "[STATUS] == 200"
@@ -93,6 +128,14 @@ data:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
 
+      - name: read-the-room
+        group: news
+        url: "http://read-the-room.read-the-room.svc.cluster.local:8080"
+        interval: 5m
+        conditions:
+          - "[STATUS] == 200"
+          - "[RESPONSE_TIME] < 2500"
+
       - name: wanderer
         group: productivity
         url: "http://wanderer.wanderer.svc.cluster.local:3000"
@@ -100,14 +143,6 @@ data:
         conditions:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
-
-      - name: linkwarden
-        group: productivity
-        url: "http://linkwarden.linkwarden.svc.cluster.local:3000"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 1500"
 
       - name: calibre-web
         group: media
@@ -133,14 +168,6 @@ data:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
 
-      - name: stremio
-        group: media
-        url: "http://stremio.stremio.svc.cluster.local:8080"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
       - name: aiostreams
         group: media
         url: "http://aiostreams.aiostreams.svc.cluster.local:3000"
@@ -149,36 +176,14 @@ data:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
 
-      - name: radarr
+      - name: nzbget
         group: media
-        url: "http://radarr.radarr.svc.cluster.local:7878"
+        url: "http://nzbget.nzbget.svc.cluster.local:6789"
         interval: 5m
         conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
-      - name: sonarr
-        group: media
-        url: "http://sonarr.sonarr.svc.cluster.local:8989"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
-      - name: mydia
-        group: media
-        url: "http://mydia.mydia.svc.cluster.local:4000"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
-      - name: sabnzbd
-        group: media
-        url: "http://sabnzbd.sabnzbd.svc.cluster.local:8085"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
+          # Auth-enabled NZBGet answers 401 unauthicated; that still proves the
+          # web server is up.
+          - "[STATUS] == 401"
           - "[RESPONSE_TIME] < 2500"
 
       - name: prowlarr
@@ -200,14 +205,6 @@ data:
       - name: it-tools
         group: productivity
         url: "http://it-tools.it-tools.svc.cluster.local:8080"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
-      - name: docspell
-        group: media
-        url: "http://docspell-restserver.docspell.svc.cluster.local:7880"
         interval: 5m
         conditions:
           - "[STATUS] == 200"
@@ -239,8 +236,15 @@ data:
 
       - name: listenarr
         group: media
-        url: "http://listenarr.listenarr.svc.cluster.local:5000"
+        # Exercise the unauthenticated readiness API, not the SPA shell. The
+        # public hostname sits behind the *.bosscher.ch Access app, so a public
+        # check would follow a 302 to the Access login and see 200 there; this
+        # in-cluster URL checks the origin that the tunnel points at instead.
+        url: "http://listenarr.listenarr.svc.cluster.local:4545/api/v1/system/ready"
         interval: 5m
+        client:
+          # Do not follow a redirect into a login or SPA page and count its 200.
+          ignore-redirect: true
         conditions:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
@@ -261,22 +265,6 @@ data:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
 
-      - name: playarr
-        group: media
-        url: "http://playarr.playarr.svc.cluster.local:2727"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
-      - name: norish
-        group: food
-        url: "http://norish.norish.svc.cluster.local:3000/api/health"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
       - name: flaresolver
         group: cluster
         url: "http://flaresolver.flaresolver.svc.cluster.local:8191"
@@ -285,9 +273,32 @@ data:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 1000"
 
-      - name: grafana
+      - name: backrest
         group: cluster
-        url: "http://prometheus-grafana.monitoring.svc.cluster.local:80"
+        url: "http://backrest.backrest.svc.cluster.local:9898"
+        interval: 5m
+        conditions:
+          - "[STATUS] == 200"
+          - "[RESPONSE_TIME] < 2500"
+
+      - name: climate-sensors
+        group: cluster
+        url: "http://climate-sensors.climate-sensors.svc.cluster.local:8097/healthz"
+        interval: 5m
+        conditions:
+          - "[STATUS] == 200"
+
+      - name: forgejo
+        group: cluster
+        url: "http://forgejo.forgejo.svc.cluster.local:3000/api/healthz"
+        interval: 5m
+        conditions:
+          - "[STATUS] == 200"
+          - "[RESPONSE_TIME] < 2500"
+
+      - name: beszel
+        group: cluster
+        url: "http://beszel.beszel.svc.cluster.local:8090"
         interval: 5m
         conditions:
           - "[STATUS] == 200"
@@ -300,46 +311,6 @@ data:
         conditions:
           - "[CONNECTED] == true"
 
-      - name: obsidian-live-sync
-        group: productivity
-        url: "http://couchdb.obsidian-live-sync.svc.cluster.local:5984"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
-      - name: stacks
-        group: media
-        url: "http://stacks.books.svc.cluster.local:7788"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
-      - name: openclaw
-        group: ai
-        url: "http://openclaw-gateway.openclaw.svc.cluster.local:18789"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
-      - name: termix
-        group: infrastructure
-        url: "http://termix.termix.svc.cluster.local:8080"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
-      - name: opencode
-        group: ai
-        url: "http://openclaw-opencode.openclaw.svc.cluster.local:4096"
-        interval: 5m
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
       - name: wealthfolio
         group: productivity
         url: "http://wealthfolio.wealthfolio.svc.cluster.local:8088/api/v1/healthz"
@@ -347,3 +318,4 @@ data:
         conditions:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
+
