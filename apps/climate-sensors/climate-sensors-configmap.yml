@@ -79,11 +79,14 @@ data:
         if not parsed:
             return
         mac = device.address.upper()
+        received = time.time()
         with lock:
             entry = latest.setdefault(mac, {})
             entry.update(parsed)
             entry["rssi"] = adv.rssi
-            entry["seen"] = time.time()
+            entry["seen"] = received
+            if "temp" in parsed:
+                entry["temp_seen"] = received
             entry["dirty"] = True
 
 
@@ -116,7 +119,7 @@ data:
         with lock:
             for mac, e in latest.items():
                 if e.pop("dirty", False) and "temp" in e:
-                    rows.append((now, mac, NAMES.get(mac, mac), e["temp"], e.get("humidity"), e.get("battery"), e.get("rssi")))
+                    rows.append((int(e["temp_seen"]), mac, NAMES.get(mac, mac), e["temp"], e.get("humidity"), e.get("battery"), e.get("rssi")))
         conn = db_connect()
         with conn:
             if rows:
@@ -156,21 +159,34 @@ data:
     .muted{color:#888;font-size:.85rem}
     </style></head><body>
     <h1>Climate</h1>
-    <table><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>24h temp</th><th>24h humidity</th></tr></thead>
+    <table><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>Last update</th><th>24h temp</th><th>24h humidity</th></tr></thead>
     <tbody>{rows}</tbody></table>
     <p class="muted">Updated {updated}. Signal strength (RSSI) sorts rooms; strongest first.
     Page reloads every minute.</p>
     </body></html>"""
 
 
+    def ago(ts: float | int) -> str:
+        seconds = max(0, int(time.time() - ts))
+        if seconds < 60:
+            return "just now"
+        minutes = seconds // 60
+        if minutes < 60:
+            return f"{minutes} min ago"
+        hours = minutes // 60
+        if hours < 24:
+            return f"{hours} h ago"
+        return f"{hours // 24} d ago"
+
+
     def render_page() -> bytes:
         rows = latest_rows()
-        now = time.time()
         body = []
         for r in rows:
             body.append(
                 "<tr><td>{name}<div class='muted'>{mac}, {rssi} dBm</div></td>"
                 "<td>{t:.1f} °C</td><td>{h:.1f} %</td><td>{b}</td>"
+                "<td class='muted'>{last}</td>"
                 "<td class='muted'>{tmin:.1f} – {tmax:.1f} °C</td>"
                 "<td class='muted'>{hmin:.1f} – {hmax:.1f} %</td></tr>".format(
                     name=html.escape(r["name"]),
@@ -179,13 +195,14 @@ data:
                     t=r["temp"],
                     h=r["humidity"] or 0,
                     b=f"{r['battery']} %" if r["battery"] is not None else "–",
+                    last=ago(r["ts"]),
                     tmin=r["temp_min"],
                     tmax=r["temp_max"],
                     hmin=r["hum_min"] or 0,
                     hmax=r["hum_max"] or 0,
                 )
             )
-        updated = "just now" if not rows else f"{int((now - max(r['ts'] for r in rows)) / 60)} min ago"
+        updated = "just now" if not rows else ago(max(r["ts"] for r in rows))
         return PAGE.replace("{rows}", "".join(body)).replace("{updated}", updated).encode()
 
 
