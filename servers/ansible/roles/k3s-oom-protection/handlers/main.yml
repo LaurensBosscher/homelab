@@ -1,0 +1,34 @@
+---
+- name: restart k3s
+  ansible.builtin.systemd:
+    name: k3s
+    state: restarted
+    daemon_reload: true
+  when: inventory_hostname in groups['kubernetes_control_plane']
+  listen:
+    - reload systemd and restart k3s
+
+- name: restart k3s-agent
+  ansible.builtin.systemd:
+    name: k3s-agent
+    state: restarted
+    daemon_reload: true
+  when: inventory_hostname in groups['kubernetes_agent']
+  listen:
+    - reload systemd and restart k3s-agent
+
+- name: restart tailscaled
+  ansible.builtin.systemd:
+    name: tailscaled
+    state: restarted
+    daemon_reload: true
+  listen:
+    - reload systemd and restart tailscaled
+
+- name: restart chronyd
+  ansible.builtin.systemd:
+    name: chronyd
+    state: restarted
+    daemon_reload: true
+  listen:
+    - reload systemd and restart chronyd
