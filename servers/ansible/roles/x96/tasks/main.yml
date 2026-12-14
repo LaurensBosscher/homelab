@@ -209,10 +209,6 @@
   ansible.builtin.import_tasks: shares.yml
   tags: [x96_shares]
 
-- name: Configure RomM
-  ansible.builtin.import_tasks: romm.yml
-  tags: [x96_romm]
-
 # --- firewall / time ---------------------------------------------------------
 - name: Install nftables ruleset
   ansible.builtin.template:
@@ -498,6 +494,7 @@
     path: /var/lib/transmission/usb-config
     state: directory
     mode: "0755"
+  when: x96_transmission_enabled | default(false) | bool
   tags: [x96_transmission, x96_quadlets, gitops]
 
 # Before the quadlets: cloudflared.container needs its token file to start.
@@ -538,9 +535,10 @@
     quadlets_config_src: "{{ playbook_dir }}/roles/x96/templates/quadlet-config"
   tags: [x96_quadlets, gitops]
 
-# After the quadlets: needs the Transmission daemon running.
+# After the quadlets: needs the Transmission daemon running (when enabled).
 - name: Seed listed torrents
   ansible.builtin.import_tasks: transmission.yml
+  when: x96_transmission_enabled | default(false) | bool
   tags: [x96_transmission, gitops]
 
 # --- gitops ------------------------------------------------------------------

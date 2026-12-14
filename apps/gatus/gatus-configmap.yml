@@ -304,18 +304,6 @@ data:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 1000"
 
-      - name: romm
-        group: x96
-        # LAN heartbeat. The public hostname sits behind the *.bosscher.ch
-        # Access app, so a public check would only see the login redirect.
-        url: "http://192.168.1.116:8085/api/heartbeat"
-        interval: 5m
-        client:
-          ignore-redirect: true
-        conditions:
-          - "[STATUS] == 200"
-          - "[RESPONSE_TIME] < 2500"
-
       - name: cloudflare-icmp
         group: external
         url: "icmp://1.1.1.1"
