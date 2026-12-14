@@ -71,3 +71,5 @@
   service: https://redlib.utilibre.org
   originRequest:
     httpHostHeader: redlib.utilibre.org
+- hostname: wealthfolio.bosscher.ch
+  service: http://wealthfolio.wealthfolio.svc.cluster.local:8088
