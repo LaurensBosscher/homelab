@@ -1,5 +1,5 @@
 [Container]
-Image=ghcr.io/gabe565/castsponsorskip:0.8.3
+Image=ghcr.io/gabe565/castsponsorskip:0.9.0
 Network=host
 # Image ships its own Alpine busybox; do not overlay the host's dynamic binary.
 HealthCmd=["/bin/busybox","grep","-q",".","/proc/1/cmdline"]
