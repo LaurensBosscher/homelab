@@ -1,0 +1,19 @@
+# Managed by Ansible (roles/x96). ZeroClaw ssh client config; paths as seen in-container.
+# OpenSSH 9.2 in the image: sntrup761x25519 hybrid (post-quantum) KEX is the default.
+Host x96 10.88.0.1
+  HostName 10.88.0.1
+  User root
+
+Host openstick openstick-host {{ x96_openstick_ip }}
+  HostName {{ x96_openstick_ip }}
+  User user
+
+Host *
+  IdentityFile /zeroclaw-data/ssh/id_zeroclaw
+  IdentitiesOnly yes
+  StrictHostKeyChecking accept-new
+  UserKnownHostsFile /zeroclaw-data/ssh/known_hosts
+  KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256
+  ServerAliveInterval 15
+  ServerAliveCountMax 4
+  ConnectTimeout 10

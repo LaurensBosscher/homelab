@@ -53,6 +53,9 @@ beszel_agent_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL3PcABywwDSPHfxx/
 # there; the OpenStick and the X96 accept it only from these addresses.
 homelab_gitops_runner_ip: 192.168.1.116
 homelab_gitops_ssh_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9990n9vBm0XhrDbJacUC4CLk2RtOJwLn0PX2ot//0F homelab-gitops@x96"
+# ZeroClaw (X96 container) key; created by roles/x96. OpenStick accepts it from
+# the X96 (container egress is masqueraded), the X96 from its Podman bridge.
+zeroclaw_ssh_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMxlNqf26QynnwNOpPi7fwTs7AbuXC7VXrBL8Oxnw3Ow zeroclaw@x96"
 
 # Tool versions
 k9s_version: "v0.51.0"
