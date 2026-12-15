@@ -1,0 +1,77 @@
+---
+- name: Resolve NetworkManager connection for DNS device
+  ansible.builtin.command:
+    argv:
+      - bash
+      - -c
+      - >-
+        nmcli -t -f NAME,DEVICE con show --active
+        | awk -F: -v d={{ dns_fallback_device | quote }}
+        '$NF==d { print substr($0, 1, length($0) - length(d) - 1); exit }'
+  register: dns_fallback_nm_conn
+  changed_when: false
+  check_mode: false
+  when: dns_fallback_enable | default(false)
+  tags: [dns-fallback]
+
+- name: Set DNS fallback connection fact
+  ansible.builtin.set_fact:
+    dns_fallback_connection: "{{ dns_fallback_nm_conn.stdout | trim }}"
+  when: dns_fallback_enable | default(false)
+  tags: [dns-fallback]
+
+- name: Fail when DNS device has no active NM connection
+  ansible.builtin.assert:
+    that:
+      - dns_fallback_connection | length > 0
+    fail_msg: >-
+      No active NetworkManager connection for device {{ dns_fallback_device }}.
+      Refusing to set DNS fallback.
+  when: dns_fallback_enable | default(false)
+  tags: [dns-fallback]
+
+- name: Read current NM IPv4 DNS settings
+  ansible.builtin.command:
+    argv:
+      - nmcli
+      - -g
+      - ipv4.dns,ipv4.ignore-auto-dns
+      - con
+      - show
+      - "{{ dns_fallback_connection }}"
+  register: dns_fallback_current
+  changed_when: false
+  check_mode: false
+  when: dns_fallback_enable | default(false)
+  tags: [dns-fallback]
+
+- name: Apply NM IPv4 DNS fallback settings
+  ansible.builtin.command:
+    argv:
+      - nmcli
+      - con
+      - mod
+      - "{{ dns_fallback_connection }}"
+      - ipv4.ignore-auto-dns
+      - "{{ 'yes' if dns_fallback_ignore_auto_dns else 'no' }}"
+      - ipv4.dns
+      - "{{ dns_fallback_servers | join(' ') }}"
+  register: dns_fallback_mod
+  changed_when: true
+  when:
+    - dns_fallback_enable | default(false)
+    - >-
+      (dns_fallback_current.stdout_lines[0] | default('') | replace(' ', '')
+        != (dns_fallback_servers | join(',')))
+      or
+      ((dns_fallback_current.stdout_lines[1] | default(''))
+        != ('yes' if dns_fallback_ignore_auto_dns else 'no'))
+  tags: [dns-fallback]
+
+- name: Reactivate NM connection to apply DNS
+  ansible.builtin.command:
+    argv: [nmcli, con, up, "{{ dns_fallback_connection }}"]
+  when:
+    - dns_fallback_enable | default(false)
+    - dns_fallback_mod is defined and dns_fallback_mod is changed
+  tags: [dns-fallback]
