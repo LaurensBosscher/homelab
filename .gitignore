@@ -16,6 +16,11 @@ openclaw-scrips-backup-repo*
 servers/ansible/group_vars/kubernetes-agent.yml
 servers/ansible/group_vars/kubernetes-control-plane.yml
 
+# Local package/artifact drops and stray private keys (never commit)
+*.deb
+*.key
+.pnpm-store/
+
 .omo
 
 # Ansible
