@@ -180,6 +180,7 @@
       apply_feature "tx-checksum-ip-generic" "tx-checksum-ip-generic" "on"
       apply_feature "rx-checksum" "rx-checksumming" "on"
   become: true
+  notify: Restart network interface optimizations
   when: network_optimizations_enable | default(true)
   tags: [network-optimizations]
 
@@ -201,6 +202,7 @@
     dest: /etc/systemd/system/network-interface-optimizations.service
     mode: "0644"
   become: true
+  notify: Restart network interface optimizations
   when:
     - network_optimizations_enable | default(true)
     - primary_network_interface | length > 0
