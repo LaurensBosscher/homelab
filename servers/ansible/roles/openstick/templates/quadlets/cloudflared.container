@@ -2,7 +2,7 @@
 # is cloudflare/tunnels/config-openstick.yml (LAN addresses, pushed by GH Actions).
 # Host network: it reaches the stick's own services and sshd directly.
 [Container]
-Image=docker.io/cloudflare/cloudflared:2026.12.0
+Image=docker.io/cloudflare/cloudflared:2026.12.1
 Network=host
 # TUNNEL_TOKEN, written by tasks/cloudflared.yml (not GitOps: needs sops).
 EnvironmentFile=/etc/cloudflared/tunnel.env
