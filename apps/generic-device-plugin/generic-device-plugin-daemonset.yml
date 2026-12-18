@@ -1,0 +1,86 @@
+# Hands USB devices to unprivileged pods as extended resources (cgroup device
+# rule + device node), so no workload needs privileged: true for hardware.
+# Resource: devic.es/rtlsdr (RTL2838 SDR stick on bazzite, used by climate-sensors).
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: generic-device-plugin
+  labels:
+    app.kubernetes.io/name: generic-device-plugin
+    app.kubernetes.io/part-of: homelab
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: generic-device-plugin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: generic-device-plugin
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: system-node-critical
+      # kubelet.sock is container_runtime_t, which container_t cannot connect to
+      # on bazzite (SELinux). spc_t bypasses the label without privileged: true.
+      securityContext:
+        seLinuxOptions:
+          type: spc_t
+      # The SDR stick is on bazzite only.
+      nodeSelector:
+        kubernetes.io/hostname: bazzite
+      containers:
+        - name: generic-device-plugin
+          image: ghcr.io/squat/generic-device-plugin:e4ea1d3
+          args:
+            - --device
+            - |
+              name: rtlsdr
+              groups:
+                - usb:
+                    - vendor: "0bda"
+                      product: "2838"
+          ports:
+            - containerPort: 8080
+              name: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 48Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 60
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: device-plugin
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: dev
+              mountPath: /dev
+      volumes:
+        - name: device-plugin
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+            type: Directory
+        - name: dev
+          hostPath:
+            path: /dev
+            type: Directory
+  updateStrategy:
+    type: RollingUpdate

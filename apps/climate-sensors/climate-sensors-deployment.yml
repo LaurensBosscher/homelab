@@ -90,6 +90,12 @@ spec:
               value: "60"
             - name: RETENTION_DAYS
               value: "90"
+            - name: RTL_UDP_PORT
+              value: "1514"
+            - name: LOCATION_LAT
+              value: "47.3769"
+            - name: LOCATION_LON
+              value: "8.5417"
             # Assignment from RSSI on 2026-12-13: strongest-signal sensor is the Living Room.
             # Swap these names if the rooms are the other way round.
             - name: SENSOR_NAMES
@@ -136,6 +142,38 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 30
             timeoutSeconds: 5
+        # RTL-SDR (868.3 MHz FSK) -> Vevor-7in1 decoder -> syslog UDP to the app on loopback.
+        # The device comes from generic-device-plugin (devic.es/rtlsdr); no privileged mode.
+        - name: rtl-433
+          image: docker.io/hertzg/rtl_433:25.12-alpine-3.25.1
+          args:
+            - -f
+            - 868.3M
+            - -s
+            - 1024k
+            - -R
+            - "263"
+            - -F
+            - syslog:127.0.0.1:1514
+          env:
+            - name: TZ
+              value: Europe/Zurich
+          securityContext:
+            # Root to open the root-owned usb_device node; no capabilities needed.
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 96Mi
+              devic.es/rtlsdr: "1"
       volumes:
         - name: script
           configMap:

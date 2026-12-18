@@ -7,16 +7,20 @@ metadata:
     app.kubernetes.io/part-of: homelab
 data:
   climate_sensors.py: |
-    # Passive-ish BLE listener for Xiaomi LYWSD02 (MiBeacon, unencrypted).
-    # Listens to advertisements only; never connects, so sensors spend no extra battery.
+    # Climate logger: passive BLE listener for Xiaomi LYWSD02 (MiBeacon, unencrypted)
+    # plus UDP ingest of rtl_433 syslog JSON for the Vevor-7in1 weather station.
+    # BLE listens to advertisements only; never connects, so sensors spend no extra battery.
     import asyncio
     import html
     import json
+    import math
     import os
+    import socket
     import sqlite3
     import threading
     import time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlparse
 
     from bleak import BleakScanner
     from bleak.assigned_numbers import AdvertisementDataType
@@ -25,6 +29,9 @@ data:
     PORT = int(os.environ.get("PORT", "8097"))
     WRITE_INTERVAL = int(os.environ.get("WRITE_INTERVAL", "60"))
     RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "90"))
+    RTL_UDP_PORT = int(os.environ.get("RTL_UDP_PORT", "1514"))
+    LOCATION_LAT = float(os.environ.get("LOCATION_LAT", "47.3769"))
+    LOCATION_LON = float(os.environ.get("LOCATION_LON", "8.5417"))
     # "MAC=Name,MAC=Name". Names are per-MAC so the mapping survives sensor swaps.
     NAMES = {
         k.strip().upper(): v.strip()
@@ -39,6 +46,7 @@ data:
 
     latest: dict[str, dict] = {}
     lock = threading.Lock()
+    outdoor_rain_last: float | None = None
 
 
     def parse_mibeacon(data: bytes) -> dict | None:
@@ -97,7 +105,10 @@ data:
 
 
     def init_db() -> None:
-        with db_connect() as conn:
+        global outdoor_rain_last
+        conn = db_connect()
+        conn.execute("PRAGMA journal_mode=WAL")
+        with conn:
             conn.execute(
                 """CREATE TABLE IF NOT EXISTS readings (
                     ts INTEGER NOT NULL,
@@ -110,6 +121,26 @@ data:
                 )"""
             )
             conn.execute("CREATE INDEX IF NOT EXISTS readings_mac_ts ON readings (mac, ts)")
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS outdoor (
+                    ts INTEGER NOT NULL,
+                    id INTEGER,
+                    temp REAL,
+                    humidity REAL,
+                    wind_avg REAL,
+                    wind_gust REAL,
+                    wind_dir INTEGER,
+                    rain_mm REAL,
+                    rain_delta REAL,
+                    uvi REAL,
+                    lux INTEGER,
+                    battery_ok INTEGER
+                )"""
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS outdoor_ts ON outdoor (ts)")
+        row = conn.execute("SELECT rain_mm FROM outdoor ORDER BY ts DESC LIMIT 1").fetchone()
+        if row is not None and row["rain_mm"] is not None:
+            outdoor_rain_last = row["rain_mm"]
         conn.close()
 
 
@@ -120,12 +151,107 @@ data:
             for mac, e in latest.items():
                 if e.pop("dirty", False) and "temp" in e:
                     rows.append((int(e["temp_seen"]), mac, NAMES.get(mac, mac), e["temp"], e.get("humidity"), e.get("battery"), e.get("rssi")))
+        cutoff = now - RETENTION_DAYS * 86400
         conn = db_connect()
         with conn:
             if rows:
                 conn.executemany("INSERT INTO readings VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
-            conn.execute("DELETE FROM readings WHERE ts < ?", (now - RETENTION_DAYS * 86400,))
+            conn.execute("DELETE FROM readings WHERE ts < ?", (cutoff,))
+            conn.execute("DELETE FROM outdoor WHERE ts < ?", (cutoff,))
         conn.close()
+
+
+    def parse_rtl_frame(packet: bytes) -> dict | None:
+        # rtl_433 -F syslog: RFC 5424 line, JSON after " - - - ".
+        try:
+            text = packet.decode("utf-8", "replace")
+            _, sep, js = text.partition(" - - - ")
+            if not sep:
+                return None
+            msg = json.loads(js)
+        except Exception:
+            return None
+        if msg.get("model") != "Vevor-7in1":
+            return None
+        if msg.get("mic") not in (None, "CHECKSUM"):
+            return None
+        if msg.get("temperature_C") is None or msg.get("humidity") is None:
+            return None
+        return msg
+
+
+    def udp_listener() -> None:
+        # rtl_433 sidecar sends one UDP datagram per weather packet to loopback.
+        global outdoor_rain_last
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", RTL_UDP_PORT))
+        while True:
+            packet, _ = sock.recvfrom(4096)
+            msg = parse_rtl_frame(packet)
+            if not msg:
+                continue
+            ts = int(time.time())
+            rain = msg.get("rain_mm")
+            delta = 0.0
+            if rain is not None and outdoor_rain_last is not None and rain >= outdoor_rain_last:
+                delta = round(rain - outdoor_rain_last, 4)
+            if rain is not None:
+                outdoor_rain_last = rain
+            row = {
+                "ts": ts,
+                "id": msg.get("id"),
+                "temp": msg.get("temperature_C"),
+                "humidity": msg.get("humidity"),
+                "wind_avg": msg.get("wind_avg_km_h"),
+                "wind_gust": msg.get("wind_max_km_h"),
+                "wind_dir": msg.get("wind_dir_deg"),
+                "rain_mm": rain,
+                "rain_delta": delta,
+                "uvi": msg.get("uvi"),
+                "lux": msg.get("light_lux"),
+                "battery_ok": msg.get("battery_ok"),
+            }
+            try:
+                conn = db_connect()
+                with conn:
+                    conn.execute(
+                        """INSERT INTO outdoor (ts, id, temp, humidity, wind_avg, wind_gust, wind_dir,
+                                                rain_mm, rain_delta, uvi, lux, battery_ok)
+                           VALUES (:ts, :id, :temp, :humidity, :wind_avg, :wind_gust, :wind_dir,
+                                   :rain_mm, :rain_delta, :uvi, :lux, :battery_ok)""",
+                        row,
+                    )
+                conn.close()
+            except Exception as exc:
+                print(f"outdoor insert failed: {exc}", flush=True)
+
+
+    def dew_point(t: float, h: float) -> float:
+        a, b = 17.62, 243.12
+        g = math.log(h / 100.0) + a * t / (b + t)
+        return b * g / (a - g)
+
+
+    def feels_like(t: float, wind_km_h: float, h: float) -> float:
+        if t <= 10 and wind_km_h >= 4.8:
+            v = wind_km_h**0.16
+            return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v
+        if t >= 27 and h >= 40:
+            f = t * 9 / 5 + 32
+            hi = (
+                -42.379
+                + 2.04901523 * f
+                + 10.14333127 * h
+                - 0.22475541 * f * h
+                - 0.00683783 * f * f
+                - 0.05481717 * h * h
+                + 0.00122874 * f * f * h
+                + 0.00085282 * f * h * h
+                - 0.00000199 * f * f * h * h
+            )
+            return (hi - 32) * 5 / 9
+        return t
 
 
     def latest_rows() -> list[dict]:
@@ -146,73 +272,505 @@ data:
         return [dict(r) for r in rows]
 
 
+    def outdoor_summary() -> dict | None:
+        conn = db_connect()
+        try:
+            row = conn.execute("SELECT * FROM outdoor ORDER BY ts DESC LIMIT 1").fetchone()
+            if row is None or row["temp"] is None:
+                return None
+            now = int(time.time())
+            lt = time.localtime(now)
+            midnight = int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1)))
+            day = conn.execute(
+                """SELECT MIN(temp) tmin, MAX(temp) tmax, MIN(humidity) hmin, MAX(humidity) hmax,
+                          SUM(rain_delta) rain, MAX(wind_gust) gust
+                   FROM outdoor WHERE ts >= ?""",
+                (midnight,),
+            ).fetchone()
+            hour = conn.execute(
+                "SELECT SUM(rain_delta) rain, MAX(wind_gust) gust FROM outdoor WHERE ts >= ?",
+                (now - 3600,),
+            ).fetchone()
+            last_rain = conn.execute("SELECT MAX(ts) FROM outdoor WHERE rain_delta > 0").fetchone()[0]
+            rose_rows = conn.execute(
+                "SELECT wind_dir, wind_avg FROM outdoor WHERE ts >= ? AND wind_dir IS NOT NULL",
+                (now - 86400,),
+            ).fetchall()
+        finally:
+            conn.close()
+        rose = [[0, 0, 0, 0] for _ in range(16)]
+        for r in rose_rows:
+            wd = r["wind_dir"] % 360
+            sector = int((wd + 11.25) // 22.5) % 16
+            sp = r["wind_avg"] or 0
+            cls = 0 if sp < 2 else 1 if sp < 5 else 2 if sp < 10 else 3
+            rose[sector][cls] += 1
+        t = row["temp"]
+        h = row["humidity"] or 0
+        return {
+            "ts": row["ts"],
+            "id": row["id"],
+            "temp_C": t,
+            "humidity": row["humidity"],
+            "wind_avg_km_h": row["wind_avg"],
+            "wind_gust_km_h": row["wind_gust"],
+            "wind_dir_deg": row["wind_dir"],
+            "rain_mm": row["rain_mm"],
+            "uvi": row["uvi"],
+            "light_lux": row["lux"],
+            "battery_ok": row["battery_ok"],
+            "feels_like_C": feels_like(t, row["wind_avg"] or 0, h),
+            "dew_point_C": dew_point(t, h) if h > 0 else None,
+            "day": {
+                "tmin": day["tmin"],
+                "tmax": day["tmax"],
+                "hmin": day["hmin"],
+                "hmax": day["hmax"],
+                "rain_mm": day["rain"] or 0,
+                "gust_max": day["gust"],
+            },
+            "hour": {"rain_mm": hour["rain"] or 0, "gust_max": hour["gust"]},
+            "last_rain_ts": last_rain,
+            "wind_rose": rose,
+            "wind_rose_hours": 24,
+        }
+
+
+    def history(hours: int) -> dict:
+        hours = max(1, min(hours, RETENTION_DAYS * 24))
+        now = int(time.time())
+        since = now - hours * 3600
+        bucket = 300 if hours <= 24 else 900 if hours <= 168 else 3600
+        conn = db_connect()
+        conn.create_function("sind", 1, lambda d: math.sin(math.radians(d)))
+        conn.create_function("cosd", 1, lambda d: math.cos(math.radians(d)))
+        try:
+            out = conn.execute(
+                """SELECT (ts / :b) * :b AS b, AVG(temp) temp, AVG(humidity) humidity,
+                          AVG(wind_avg) wind_avg, MAX(wind_gust) wind_gust,
+                          SUM(rain_delta) rain, AVG(lux) lux, MAX(uvi) uvi,
+                          AVG(sind(wind_dir)) s, AVG(cosd(wind_dir)) c
+                   FROM outdoor WHERE ts >= :since GROUP BY b ORDER BY b""",
+                {"b": bucket, "since": since},
+            ).fetchall()
+            indoor_rows = conn.execute(
+                """SELECT r.mac, (r.ts / :b) * :b AS b, AVG(r.temp) temp, AVG(r.humidity) humidity
+                   FROM readings r WHERE r.ts >= :since GROUP BY r.mac, b ORDER BY b""",
+                {"b": bucket, "since": since},
+            ).fetchall()
+            names = {
+                r["mac"]: r["name"]
+                for r in conn.execute(
+                    "SELECT mac, name FROM readings WHERE ts = (SELECT MAX(ts) FROM readings x WHERE x.mac = readings.mac)"
+                ).fetchall()
+            }
+        finally:
+            conn.close()
+        outdoor = []
+        for r in out:
+            s, c = r["s"], r["c"]
+            wd = None
+            if s is not None and c is not None and (abs(s) > 1e-6 or abs(c) > 1e-6):
+                wd = round((math.degrees(math.atan2(s, c)) + 360) % 360, 1)
+            outdoor.append(
+                {
+                    "ts": r["b"],
+                    "temp": r["temp"],
+                    "humidity": r["humidity"],
+                    "wind_avg": r["wind_avg"],
+                    "wind_gust": r["wind_gust"],
+                    "rain": r["rain"],
+                    "lux": r["lux"],
+                    "uvi": r["uvi"],
+                    "wind_dir": wd,
+                }
+            )
+        indoor: dict[str, list] = {}
+        for r in indoor_rows:
+            indoor.setdefault(names.get(r["mac"], r["mac"]), []).append(
+                {"ts": r["b"], "temp": r["temp"], "humidity": r["humidity"]}
+            )
+        return {"bucket": bucket, "since": since, "now": now, "outdoor": outdoor, "indoor": indoor}
+
+
     PAGE = """<!doctype html>
     <html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="refresh" content="60">
     <title>Climate</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <style>
-    body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:640px;padding:0 1rem;background:#111;color:#eee}
-    table{border-collapse:collapse;width:100%}
-    th,td{padding:.5rem;border-bottom:1px solid #333;text-align:left}
-    th{font-weight:600;color:#aaa}
-    .muted{color:#888;font-size:.85rem}
+    :root{--bg:#111;--fg:#eee;--muted:#888;--card:#1a1a1a;--line:#2c2c2c;--c1:#4fa3ff;--c2:#ffb454;--c3:#5fd38d;--c4:#ff6b81;--c5:#b48cff;--c6:#4dd0e1}
+    *{box-sizing:border-box}
+    body{font-family:system-ui,sans-serif;margin:0;background:var(--bg);color:var(--fg)}
+    main{max-width:1000px;margin:0 auto;padding:0 1rem 3rem}
+    header{max-width:1000px;margin:0 auto;padding:1.2rem 1rem 0;display:flex;align-items:baseline;gap:.8rem}
+    h1{font-size:1.6rem;margin:0}
+    h2{font-size:1.05rem;color:#ccc;margin:1.8rem 0 .7rem;font-weight:600}
+    .muted{color:var(--muted);font-size:.85rem}
+    .hero{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
+    .temp{font-size:3.2rem;font-weight:600;line-height:1}
+    .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.6rem;margin-top:1rem}
+    .tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem}
+    .tile .k{color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
+    .tile .v{font-size:1.2rem;margin-top:.15rem}
+    .tile .s{color:var(--muted);font-size:.76rem}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:.8rem}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.7rem .8rem;position:relative;min-width:0}
+    .card h3{font-size:.85rem;font-weight:600;color:#ccc;margin:0 0 .3rem}
+    .legend{display:flex;gap:.8rem;flex-wrap:wrap;font-size:.75rem;color:var(--muted);margin-bottom:.2rem}
+    .legend i{display:inline-block;width:.7rem;height:.3rem;border-radius:2px;margin-right:.3rem;vertical-align:middle}
+    svg.chart{width:100%;height:auto;display:block}
+    svg.chart text{fill:#999;font-size:11px}
+    .tip{position:absolute;pointer-events:none;background:#222;border:1px solid #444;border-radius:6px;padding:.3rem .5rem;font-size:.75rem;white-space:nowrap;display:none;z-index:5}
+    .range{display:inline-flex;gap:.4rem;margin-left:.6rem;vertical-align:middle}
+    .range button{background:var(--card);color:#ccc;border:1px solid var(--line);border-radius:6px;padding:.25rem .6rem;cursor:pointer;font-size:.78rem}
+    .range button.active{background:#2a3d55;border-color:var(--c1);color:#fff}
+    #radar{height:420px;border-radius:6px;overflow:hidden;background:#181818}
+    .radar-ctl{display:flex;align-items:center;gap:.6rem;margin-top:.5rem}
+    .radar-ctl input{flex:1}
+    .radar-ctl button{background:var(--card);color:#ddd;border:1px solid var(--line);border-radius:6px;padding:.25rem .6rem;cursor:pointer}
+    table{border-collapse:collapse;width:100%;font-size:.9rem}
+    th,td{padding:.45rem .5rem;border-bottom:1px solid #2c2c2c;text-align:left}
+    th{font-weight:600;color:#aaa;font-size:.8rem}
+    a{color:#888}
     </style></head><body>
-    <h1>Climate</h1>
-    <table><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>Last update</th><th>24h temp</th><th>24h humidity</th></tr></thead>
-    <tbody>{rows}</tbody></table>
-    <p class="muted">Updated {updated}. Signal strength (RSSI) sorts rooms; strongest first.
-    Page reloads every minute.</p>
-    </body></html>"""
+    <header><h1>Climate</h1><span id="updated" class="muted"></span></header>
+    <main>
+    <h2>Outdoors · Vevor 7-in-1</h2>
+    <div id="outdoor-empty" class="muted">No outdoor readings yet.</div>
+    <div id="outdoor" style="display:none">
+      <div class="hero">
+        <div class="temp" id="o-temp">–</div>
+        <div><div id="o-feels" class="muted"></div><div id="o-range" class="muted"></div></div>
+      </div>
+      <div class="tiles">
+        <div class="tile"><div class="k">Humidity</div><div class="v" id="o-hum">–</div><div class="s" id="o-hum-day"></div></div>
+        <div class="tile"><div class="k">Wind</div><div class="v" id="o-wind">–</div><div class="s" id="o-gust"></div></div>
+        <div class="tile"><div class="k">Wind direction</div><div class="v" id="o-dir">–</div><div class="s">avg last 20 s</div></div>
+        <div class="tile"><div class="k">Rain today</div><div class="v" id="o-rain">–</div><div class="s" id="o-rain-hour"></div></div>
+        <div class="tile"><div class="k">UV index</div><div class="v" id="o-uv">–</div><div class="s" id="o-lux"></div></div>
+        <div class="tile"><div class="k">Station</div><div class="v" id="o-batt">–</div><div class="s" id="o-id"></div></div>
+      </div>
+    </div>
+    <h2>Radar</h2>
+    <div class="card">
+      <div id="radar"></div>
+      <div class="radar-ctl"><button id="radar-play">❚❚</button><input id="radar-slider" type="range" min="0" max="0" value="0"><span id="radar-time" class="muted"></span></div>
+      <div class="muted" style="margin-top:.3rem">Rain radar last 2 h, 10 min steps: <a href="https://www.rainviewer.com/">RainViewer</a> · map: OpenStreetMap, CARTO</div>
+    </div>
+    <h2>History<span class="range"><button data-r="24h">24 h</button><button data-r="7d">7 d</button><button data-r="30d">30 d</button></span></h2>
+    <div class="grid">
+      <div class="card"><h3>Temperature (°C)</h3><div class="legend" id="lg-temp"></div><div id="g-temp"></div></div>
+      <div class="card"><h3>Humidity (%)</h3><div class="legend" id="lg-hum"></div><div id="g-hum"></div></div>
+      <div class="card"><h3>Wind (km/h)</h3><div class="legend" id="lg-wind"></div><div id="g-wind"></div></div>
+      <div class="card"><h3>Rain per bucket (mm)</h3><div class="legend" id="lg-rain"></div><div id="g-rain"></div></div>
+      <div class="card"><h3>Light (lux)</h3><div class="legend" id="lg-lux"></div><div id="g-lux"></div></div>
+      <div class="card"><h3>Wind rose (last 24 h)</h3><div id="g-rose"></div></div>
+    </div>
+    <h2>Indoors</h2>
+    <table id="indoor"><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>Last update</th><th>24 h temp</th><th>24 h humidity</th></tr></thead><tbody></tbody></table>
+    <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). Indoor sensors over BLE. Updates every minute.</p>
+    </main>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+    const LOC = __LOC__;
+    const $ = id => document.getElementById(id);
+    const RANGES = {'24h': 24, '7d': 168, '30d': 720};
+    const COLORS = ['#4fa3ff', '#ffb454', '#5fd38d', '#ff6b81', '#b48cff', '#4dd0e1'];
+    const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+    let range = localStorage.getItem('climateRange') || '24h';
+    let srvNow = Math.floor(Date.now() / 1000);
 
+    const pad = n => String(n).padStart(2, '0');
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const f1 = v => v == null ? '–' : Number(v).toFixed(1);
+    function fmtAgo(ts) {
+      if (!ts) return '–';
+      const s = Math.max(0, srvNow - ts);
+      if (s < 60) return 'just now';
+      if (s < 3600) return Math.floor(s / 60) + ' min ago';
+      if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+      return Math.floor(s / 86400) + ' d ago';
+    }
+    function fmtTime(ts, hours) {
+      const d = new Date(ts * 1000);
+      if (hours <= 24) return pad(d.getHours()) + ':' + pad(d.getMinutes());
+      if (hours <= 168) return d.toLocaleDateString('en-GB', {weekday: 'short'}) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+      return pad(d.getDate()) + '.' + pad(d.getMonth() + 1);
+    }
 
-    def ago(ts: float | int) -> str:
-        seconds = max(0, int(time.time() - ts))
-        if seconds < 60:
-            return "just now"
-        minutes = seconds // 60
-        if minutes < 60:
-            return f"{minutes} min ago"
-        hours = minutes // 60
-        if hours < 24:
-            return f"{hours} h ago"
-        return f"{hours // 24} d ago"
+    function renderSummary(d) {
+      srvNow = d.server_now || srvNow;
+      const o = d.outdoor;
+      const times = (d.indoor || []).map(r => r.ts);
+      if (o) times.push(o.ts);
+      $('updated').textContent = times.length ? 'Updated ' + fmtAgo(Math.max(...times)) : '';
+      $('outdoor').style.display = o ? '' : 'none';
+      $('outdoor-empty').style.display = o ? 'none' : '';
+      if (o) {
+        $('o-temp').textContent = f1(o.temp_C) + ' °C';
+        $('o-feels').textContent = 'Feels like ' + f1(o.feels_like_C) + ' °C · dew point ' + f1(o.dew_point_C) + ' °C';
+        $('o-range').textContent = 'Today ' + f1(o.day.tmin) + ' – ' + f1(o.day.tmax) + ' °C';
+        $('o-hum').textContent = (o.humidity == null ? '–' : o.humidity) + ' %';
+        $('o-hum-day').textContent = 'today ' + (o.day.hmin ?? '–') + ' – ' + (o.day.hmax ?? '–') + ' %';
+        $('o-wind').textContent = f1(o.wind_avg_km_h) + ' km/h';
+        $('o-gust').textContent = 'gust ' + f1(o.wind_gust_km_h) + ' · today max ' + f1(o.day.gust_max);
+        $('o-dir').textContent = o.wind_dir_deg == null ? '–' : Math.round(o.wind_dir_deg) + '° ' + COMPASS[Math.round((o.wind_dir_deg % 360) / 22.5) % 16];
+        $('o-rain').textContent = f1(o.day.rain_mm) + ' mm';
+        $('o-rain-hour').textContent = 'last hour ' + f1(o.hour.rain_mm) + ' mm' + (o.last_rain_ts ? ' · last ' + fmtAgo(o.last_rain_ts) : '');
+        $('o-uv').textContent = o.uvi == null ? '–' : Math.round(o.uvi);
+        $('o-lux').textContent = (o.light_lux == null ? '–' : Number(o.light_lux).toLocaleString()) + ' lx';
+        $('o-batt').textContent = o.battery_ok === 0 ? 'Low battery' : 'OK';
+        $('o-id').textContent = 'ID ' + o.id;
+        windRose($('g-rose'), o.wind_rose);
+      }
+      renderIndoor(d.indoor || []);
+    }
 
+    function renderIndoor(rows) {
+      document.querySelector('#indoor tbody').innerHTML = rows.map(r =>
+        `<tr><td>${esc(r.name)}<div class="muted">${esc(r.mac)}, ${r.rssi} dBm</div></td>
+         <td>${f1(r.temp)} °C</td><td>${f1(r.humidity)} %</td>
+         <td>${r.battery == null ? '–' : r.battery + ' %'}</td>
+         <td class="muted">${fmtAgo(r.ts)}</td>
+         <td class="muted">${f1(r.temp_min)} – ${f1(r.temp_max)} °C</td>
+         <td class="muted">${f1(r.hum_min)} – ${f1(r.hum_max)} %</td></tr>`).join('');
+    }
 
-    def render_page() -> bytes:
-        rows = latest_rows()
-        body = []
-        for r in rows:
-            body.append(
-                "<tr><td>{name}<div class='muted'>{mac}, {rssi} dBm</div></td>"
-                "<td>{t:.1f} °C</td><td>{h:.1f} %</td><td>{b}</td>"
-                "<td class='muted'>{last}</td>"
-                "<td class='muted'>{tmin:.1f} – {tmax:.1f} °C</td>"
-                "<td class='muted'>{hmin:.1f} – {hmax:.1f} %</td></tr>".format(
-                    name=html.escape(r["name"]),
-                    mac=html.escape(r["mac"]),
-                    rssi=r["rssi"],
-                    t=r["temp"],
-                    h=r["humidity"] or 0,
-                    b=f"{r['battery']} %" if r["battery"] is not None else "–",
-                    last=ago(r["ts"]),
-                    tmin=r["temp_min"],
-                    tmax=r["temp_max"],
-                    hmin=r["hum_min"] or 0,
-                    hmax=r["hum_max"] or 0,
-                )
-            )
-        updated = "just now" if not rows else ago(max(r["ts"] for r in rows))
-        return PAGE.replace("{rows}", "".join(body)).replace("{updated}", updated).encode()
+    function niceStep(span, target) {
+      const raw = span / target || 1;
+      const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      const norm = raw / mag;
+      const step = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+      return step * mag;
+    }
+    function fmtTick(v, step) {
+      if (Math.abs(v) >= 1000) return (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k';
+      return step < 1 ? v.toFixed(1) : String(Math.round(v));
+    }
+
+    function lineChart(el, series, opt) {
+      const W = 800, H = 230, L = 46, R = 10, T = 10, B = 26;
+      const pw = W - L - R, ph = H - T - B;
+      const t0 = opt.since - opt.bucket, t1 = opt.now + opt.bucket;
+      let vmin = Infinity, vmax = -Infinity, any = false;
+      for (const s of series) for (const p of s.points) {
+        if (p[1] == null) continue;
+        any = true;
+        if (p[1] < vmin) vmin = p[1];
+        if (p[1] > vmax) vmax = p[1];
+      }
+      if (!any) { el.innerHTML = '<div class="muted" style="padding:1rem 0">No data yet</div>'; return; }
+      if (opt.zero) { vmin = Math.min(vmin, 0); vmax = Math.max(vmax, 0); }
+      if (vmin === vmax) { const p = Math.abs(vmin) * 0.1 || 1; vmin -= p; vmax += p; }
+      const step = niceStep(vmax - vmin, 4);
+      vmin = Math.floor(vmin / step) * step;
+      vmax = Math.ceil(vmax / step) * step;
+      const x = ts => L + (ts - t0) / (t1 - t0) * pw;
+      const y = v => T + (1 - (v - vmin) / (vmax - vmin)) * ph;
+      let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}">`;
+      for (let v = vmin; v <= vmax + step * 0.001; v += step) {
+        const yy = y(v).toFixed(1);
+        svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#2a2a2a"/>`;
+        svg += `<text x="${L - 6}" y="${(+yy + 4).toFixed(1)}" text-anchor="end">${fmtTick(v, step)}</text>`;
+      }
+      const nt = opt.hours <= 24 ? 5 : 4;
+      for (let i = 0; i <= nt; i++) {
+        const ts = t0 + (t1 - t0) * i / nt, xx = x(ts).toFixed(1);
+        svg += `<text x="${xx}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === nt ? 'end' : 'middle'}">${fmtTime(ts, opt.hours)}</text>`;
+      }
+      if (opt.bar) {
+        const bw = Math.max(1, pw * opt.bucket / (t1 - t0) - 1);
+        for (const s of series) for (const p of s.points) {
+          if (p[1] == null || p[1] <= 0) continue;
+          const yy = y(p[1]), y0 = y(Math.max(vmin, 0));
+          svg += `<rect x="${x(p[0]).toFixed(1)}" y="${yy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, y0 - yy).toFixed(1)}" fill="${s.color}" opacity="0.85"/>`;
+        }
+      } else {
+        for (const s of series) {
+          let path = '', last = null;
+          for (const p of s.points) {
+            if (p[1] == null) continue;
+            const gap = Math.max(4 * opt.bucket, 7200);
+            const cmd = (last === null || p[0] - last > gap) ? 'M' : 'L';
+            path += `${cmd}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)} `;
+            last = p[0];
+          }
+          if (path) svg += `<path d="${path.trim()}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+        }
+      }
+      svg += `<line id="hv-line" y1="${T}" y2="${T + ph}" stroke="#666" stroke-dasharray="3 3" style="display:none"/>`;
+      svg += `<rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"/>`;
+      svg += `</svg><div class="tip"></div>`;
+      el.innerHTML = svg;
+      const svgEl = el.querySelector('svg'), tip = el.querySelector('.tip'), hline = svgEl.querySelector('#hv-line');
+      svgEl.addEventListener('mousemove', ev => {
+        const rect = svgEl.getBoundingClientRect();
+        const sx = (ev.clientX - rect.left) / rect.width * W;
+        if (sx < L || sx > W - R) { tip.style.display = 'none'; hline.style.display = 'none'; return; }
+        const ts = t0 + (sx - L) / pw * (t1 - t0);
+        let out = `<b>${fmtTime(ts, opt.hours)}</b>`, found = false;
+        for (const s of series) {
+          let best = null, bd = Infinity;
+          for (const p of s.points) {
+            if (p[1] == null) continue;
+            const dd = Math.abs(p[0] - ts);
+            if (dd < bd) { bd = dd; best = p; }
+          }
+          if (best && bd <= Math.max(opt.bucket * 1.5, 600)) {
+            found = true;
+            out += `<div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${s.color};margin-right:4px"></i>${esc(s.name)}: ${best[1].toFixed(opt.digits)}${opt.unit ? ' ' + opt.unit : ''}</div>`;
+          }
+        }
+        if (!found) { tip.style.display = 'none'; hline.style.display = 'none'; return; }
+        hline.setAttribute('x1', sx.toFixed(1)); hline.setAttribute('x2', sx.toFixed(1)); hline.style.display = '';
+        tip.innerHTML = out; tip.style.display = 'block';
+        const cardW = el.parentElement.clientWidth;
+        tip.style.left = Math.min(el.offsetLeft + (ev.clientX - rect.left) + 12, Math.max(0, cardW - tip.offsetWidth - 6)) + 'px';
+        tip.style.top = (el.offsetTop + 4) + 'px';
+      });
+      svgEl.addEventListener('mouseleave', () => { tip.style.display = 'none'; hline.style.display = 'none'; });
+    }
+
+    function chart(id, series, opt) {
+      const lg = $('lg-' + id);
+      if (lg) lg.innerHTML = series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('');
+      lineChart($('g-' + id), series, opt);
+    }
+
+    function renderCharts(h) {
+      const o = h.outdoor || [];
+      const base = {hours: h.hours, since: h.since, now: h.now, bucket: h.bucket};
+      const indoor = key => Object.keys(h.indoor || {}).map((name, i) => ({
+        name, color: COLORS[(i + 1) % COLORS.length],
+        points: h.indoor[name].map(p => [p.ts, p[key]]),
+      }));
+      chart('temp', [{name: 'Outdoor', color: COLORS[0], points: o.map(p => [p.ts, p.temp])}, ...indoor('temp')], {...base, unit: '°C', digits: 1});
+      chart('hum', [{name: 'Outdoor', color: COLORS[0], points: o.map(p => [p.ts, p.humidity])}, ...indoor('humidity')], {...base, unit: '%', digits: 0});
+      chart('wind', [
+        {name: 'Gust', color: COLORS[1], points: o.map(p => [p.ts, p.wind_gust])},
+        {name: 'Avg', color: COLORS[0], points: o.map(p => [p.ts, p.wind_avg])},
+      ], {...base, unit: 'km/h', digits: 1, zero: true});
+      chart('rain', [{name: 'Rain', color: COLORS[0], points: o.map(p => [p.ts, p.rain])}], {...base, unit: 'mm', digits: 2, zero: true, bar: true});
+      chart('lux', [{name: 'Light', color: COLORS[1], points: o.map(p => [p.ts, p.lux])}], {...base, unit: 'lx', digits: 0, zero: true});
+    }
+
+    function windRose(el, rose) {
+      if (!rose) return;
+      const counts = rose.map(s => s.reduce((a, b) => a + b, 0));
+      const maxc = Math.max(...counts);
+      if (!maxc) { el.innerHTML = '<div class="muted" style="padding:1rem 0">No wind data yet</div>'; return; }
+      const W = 320, H = 320, cx = W / 2, cy = H / 2, R = 118;
+      const colors = ['#6aa9ff', '#5fd38d', '#ffb454', '#ff6b81'];
+      const scale = R / maxc;
+      let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}">`;
+      for (const f of [0.25, 0.5, 0.75, 1]) {
+        const rr = R * f;
+        svg += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" fill="none" stroke="#2a2a2a"/>`;
+        svg += `<text x="${cx + 2}" y="${(cy - rr + 11).toFixed(1)}">${Math.round(f * maxc)}</text>`;
+      }
+      for (let i = 0; i < 16; i++) {
+        const a = i * 22.5 * Math.PI / 180, half = 11.25 * Math.PI / 180;
+        const a1 = a - half, a2 = a + half;
+        const pt = (r, ang) => `${(cx + r * Math.sin(ang)).toFixed(1)} ${(cy - r * Math.cos(ang)).toFixed(1)}`;
+        let r0 = 0;
+        for (let k = 0; k < 4; k++) {
+          const c = rose[i][k];
+          if (!c) continue;
+          const r1 = r0 + c * scale;
+          let d = `M ${pt(r0 || 0.01, a1)} L ${pt(r1, a1)} A ${r1.toFixed(1)} ${r1.toFixed(1)} 0 0 1 ${pt(r1, a2)} L ${pt(r0 || 0.01, a2)} A ${(r0 || 0.01).toFixed(1)} ${(r0 || 0.01).toFixed(1)} 0 0 0 ${pt(r0 || 0.01, a1)} Z`;
+          svg += `<path d="${d}" fill="${colors[k]}" opacity="0.9"/>`;
+          r0 = r1;
+        }
+      }
+      [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([t, deg]) => {
+        const a = deg * Math.PI / 180;
+        svg += `<text x="${(cx + (R + 18) * Math.sin(a)).toFixed(1)}" y="${(cy - (R + 18) * Math.cos(a) + 4).toFixed(1)}" text-anchor="middle" style="fill:#bbb">${t}</text>`;
+      });
+      svg += `</svg>`;
+      el.innerHTML = `<div class="legend">${['0–2', '2–5', '5–10', '10+ km/h'].map((t, k) => `<span><i style="background:${colors[k]}"></i>${t}</span>`).join('')}</div>` + svg;
+    }
+
+    function initRadar() {
+      const el = $('radar');
+      if (!window.L) { el.innerHTML = '<div class="muted" style="padding:1rem">Map failed to load</div>'; return; }
+      const map = L.map('radar', {minZoom: 5, maxZoom: 7, scrollWheelZoom: false}).setView([LOC.lat, LOC.lon], 6);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png', {subdomains: 'abcd', maxZoom: 7, maxNativeZoom: 7, attribution: '&copy; OpenStreetMap &copy; CARTO'}).addTo(map);
+      L.circleMarker([LOC.lat, LOC.lon], {radius: 5, color: '#fff', weight: 1.5, fillColor: '#4fa3ff', fillOpacity: 1}).addTo(map).bindTooltip('Weather station');
+      const slider = $('radar-slider'), timeEl = $('radar-time'), btn = $('radar-play');
+      let frames = [], layers = [], idx = 0, playing = true, timer = null;
+      function show(i) {
+        if (!layers.length) return;
+        layers[idx].remove();
+        idx = i;
+        layers[idx].addTo(map);
+        slider.value = idx;
+        timeEl.textContent = new Date(frames[idx].time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+      }
+      function setPlaying(p) { playing = p; btn.textContent = p ? '❚❚' : '▶'; }
+      btn.onclick = () => setPlaying(!playing);
+      slider.oninput = e => { setPlaying(false); show(+e.target.value); };
+      function load() {
+        fetch('https://api.rainviewer.com/public/weather-maps.json').then(r => r.json()).then(j => {
+          if (!j.radar || !j.radar.past || !j.radar.past.length) throw new Error('no frames');
+          if (layers.length) { layers[idx].remove(); layers = []; }
+          frames = j.radar.past;
+          layers = frames.map(f => L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {tileSize: 256, opacity: 0.65, maxNativeZoom: 7, maxZoom: 7, zIndex: 10}));
+          idx = frames.length - 1;
+          layers[idx].addTo(map);
+          slider.max = frames.length - 1;
+          slider.value = idx;
+          timeEl.textContent = new Date(frames[idx].time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+          if (!timer) timer = setInterval(() => { if (playing && layers.length) show((idx + 1) % frames.length); }, 700);
+        }).catch(() => { if (!layers.length) timeEl.textContent = 'Radar unavailable'; });
+      }
+      load();
+      setInterval(load, 300000);
+    }
+
+    function fetchSummary() {
+      fetch('/api/summary').then(r => r.json()).then(renderSummary).catch(() => {});
+    }
+    function fetchHistory() {
+      const hours = RANGES[range];
+      fetch('/api/history?hours=' + hours).then(r => r.json()).then(h => { h.hours = hours; renderCharts(h); }).catch(() => {});
+    }
+    document.querySelectorAll('.range button').forEach(b => {
+      b.classList.toggle('active', b.dataset.r === range);
+      b.onclick = () => {
+        range = b.dataset.r;
+        localStorage.setItem('climateRange', range);
+        document.querySelectorAll('.range button').forEach(x => x.classList.toggle('active', x === b));
+        fetchHistory();
+      };
+    });
+    fetchSummary();
+    fetchHistory();
+    initRadar();
+    setInterval(fetchSummary, 60000);
+    setInterval(fetchHistory, 300000);
+    </script></body></html>"""
 
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            if self.path == "/":
-                payload, ctype = render_page(), "text/html; charset=utf-8"
-            elif self.path == "/api/latest":
+            parsed = urlparse(self.path)
+            if parsed.path == "/":
+                payload, ctype = PAGE.replace("__LOC__", json.dumps({"lat": LOCATION_LAT, "lon": LOCATION_LON})).encode(), "text/html; charset=utf-8"
+            elif parsed.path == "/api/summary":
+                with lock:
+                    indoor = latest_rows()
+                payload = json.dumps({"server_now": int(time.time()), "outdoor": outdoor_summary(), "indoor": indoor}).encode()
+                ctype = "application/json"
+            elif parsed.path == "/api/history":
+                try:
+                    hours = int(parse_qs(parsed.query).get("hours", ["24"])[0])
+                except ValueError:
+                    hours = 24
+                payload, ctype = json.dumps(history(hours)).encode(), "application/json"
+            elif parsed.path == "/api/latest":
                 payload, ctype = json.dumps(latest_rows()).encode(), "application/json"
-            elif self.path == "/healthz":
+            elif parsed.path == "/healthz":
                 payload, ctype = b"ok", "text/plain"
             else:
                 self.send_error(404)
@@ -229,6 +787,7 @@ data:
 
     async def main() -> None:
         init_db()
+        threading.Thread(target=udp_listener, daemon=True).start()
         server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         # Passive: BlueZ AdvertisementMonitor, so no scan requests reach the sensors.
