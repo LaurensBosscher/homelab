@@ -420,7 +420,7 @@ data:
     .legend{display:flex;gap:.8rem;flex-wrap:wrap;font-size:.75rem;color:var(--muted);margin-bottom:.2rem}
     .legend i{display:inline-block;width:.7rem;height:.3rem;border-radius:2px;margin-right:.3rem;vertical-align:middle}
     svg.chart{width:100%;height:auto;display:block}
-    svg.chart text{fill:#999;font-size:11px}
+    svg.chart text{fill:#999;font-size:13px}
     .tip{position:absolute;pointer-events:none;background:#222;border:1px solid #444;border-radius:6px;padding:.3rem .5rem;font-size:.75rem;white-space:nowrap;display:none;z-index:5}
     .range{display:inline-flex;gap:.4rem;margin-left:.6rem;vertical-align:middle}
     .range button{background:var(--card);color:#ccc;border:1px solid var(--line);border-radius:6px;padding:.25rem .6rem;cursor:pointer;font-size:.78rem}
@@ -551,7 +551,7 @@ data:
     }
 
     function lineChart(el, series, opt) {
-      const W = 800, H = 230, L = 46, R = 10, T = 10, B = 26;
+      const W = 420, H = 220, L = 42, R = 8, T = 10, B = 24;
       const pw = W - L - R, ph = H - T - B;
       const t0 = opt.since - opt.bucket, t1 = opt.now + opt.bucket;
       let vmin = Infinity, vmax = -Infinity, any = false;
@@ -562,8 +562,9 @@ data:
         if (p[1] > vmax) vmax = p[1];
       }
       if (!any) { el.innerHTML = '<div class="muted" style="padding:1rem 0">No data yet</div>'; return; }
-      if (opt.zero) { vmin = Math.min(vmin, 0); vmax = Math.max(vmax, 0); }
+      if (opt.zero) { vmin = 0; vmax = Math.max(vmax, 1); }
       if (vmin === vmax) { const p = Math.abs(vmin) * 0.1 || 1; vmin -= p; vmax += p; }
+      if (opt.zero) vmin = 0;
       const step = niceStep(vmax - vmin, 4);
       vmin = Math.floor(vmin / step) * step;
       vmax = Math.ceil(vmax / step) * step;
