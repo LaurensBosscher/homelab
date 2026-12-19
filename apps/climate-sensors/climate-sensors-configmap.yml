@@ -35,6 +35,11 @@ data:
     RTL_UDP_PORT = int(os.environ.get("RTL_UDP_PORT", "1514"))
     LOCATION_LAT = float(os.environ.get("LOCATION_LAT", "47.3983"))
     LOCATION_LON = float(os.environ.get("LOCATION_LON", "8.4478"))
+    # weather.bosscher.ch is public: no indoor data, and the map points at the
+    # Schlieren town centre instead of the station's exact position.
+    PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "weather.bosscher.ch")
+    PUBLIC_LOCATION_LAT = float(os.environ.get("PUBLIC_LOCATION_LAT", "47.3983"))
+    PUBLIC_LOCATION_LON = float(os.environ.get("PUBLIC_LOCATION_LON", "8.4478"))
     SOLAR_MIN_LUX = int(os.environ.get("SOLAR_MIN_LUX", "1000"))
     # Battery-only calendar life for 3x AA alkalines (~2000-2500 mAh); solar time extends it.
     BATTERY_ONLY_DAYS = (270, 360)
@@ -553,7 +558,7 @@ data:
         }
 
 
-    def history(hours: int) -> dict:
+    def history(hours: int, public: bool = False) -> dict:
         hours = max(1, hours if RETENTION_DAYS <= 0 else min(hours, RETENTION_DAYS * 24))
         now = int(time.time())
         since = now - hours * 3600
@@ -570,17 +575,21 @@ data:
                    FROM outdoor WHERE ts >= :since GROUP BY b ORDER BY b""",
                 {"b": bucket, "since": since},
             ).fetchall()
-            indoor_rows = conn.execute(
-                """SELECT r.mac, (r.ts / :b) * :b AS b, AVG(r.temp) temp, AVG(r.humidity) humidity
-                   FROM readings r WHERE r.ts >= :since GROUP BY r.mac, b ORDER BY b""",
-                {"b": bucket, "since": since},
-            ).fetchall()
-            names = {
-                r["mac"]: r["name"]
-                for r in conn.execute(
-                    "SELECT mac, name FROM readings WHERE ts = (SELECT MAX(ts) FROM readings x WHERE x.mac = readings.mac)"
+            if public:
+                indoor_rows: list[sqlite3.Row] = []
+                names: dict[str, str] = {}
+            else:
+                indoor_rows = conn.execute(
+                    """SELECT r.mac, (r.ts / :b) * :b AS b, AVG(r.temp) temp, AVG(r.humidity) humidity
+                       FROM readings r WHERE r.ts >= :since GROUP BY r.mac, b ORDER BY b""",
+                    {"b": bucket, "since": since},
                 ).fetchall()
-            }
+                names = {
+                    r["mac"]: r["name"]
+                    for r in conn.execute(
+                        "SELECT mac, name FROM readings WHERE ts = (SELECT MAX(ts) FROM readings x WHERE x.mac = readings.mac)"
+                    ).fetchall()
+                }
         finally:
             conn.close()
         outdoor = []
@@ -662,7 +671,7 @@ data:
     th{font-weight:600;color:#aaa;font-size:.8rem}
     a{color:#888}
     </style></head><body>
-    <header><h1>Climate</h1><span id="updated" class="muted"></span></header>
+    <header><h1 id="page-title">Climate</h1><span id="updated" class="muted"></span></header>
     <main>
     <h2>Outdoors · Vevor 7-in-1 <span id="o-id" class="muted" style="font-weight:400"></span></h2>
     <div id="outdoor-empty" class="muted">No outdoor readings yet.</div>
@@ -716,15 +725,24 @@ data:
       <div class="card"><h3>Light (lux)</h3><div class="legend" id="lg-lux"></div><div id="g-lux"></div></div>
       <div class="card"><h3>Wind rose (last 24 h)</h3><div id="g-rose"></div></div>
     </div>
-    <h2>Indoors</h2>
-    <table id="indoor"><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>Last update</th><th>24 h temp</th><th>24 h humidity</th></tr></thead><tbody></tbody></table>
-    <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). Indoor sensors over BLE. Updates every minute.<br>
+    <div id="indoor-wrap">
+      <h2>Indoors</h2>
+      <table id="indoor"><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>Last update</th><th>24 h temp</th><th>24 h humidity</th></tr></thead><tbody></tbody></table>
+    </div>
+    <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). <span id="indoor-foot">Indoor sensors over BLE. </span>Updates every minute.<br>
     Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Remaining battery life is recalculated daily from elapsed time and the measured solar share. Astronomy/forecast values from Open-Meteo.</p>
     </main>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
     const LOC = __LOC__;
+    const PUBLIC_VIEW = __PUBLIC__;
     const $ = id => document.getElementById(id);
+    if (PUBLIC_VIEW) {
+      document.title = 'Weather · Schlieren';
+      $('page-title').textContent = 'Weather';
+      $('indoor-wrap').style.display = 'none';
+      $('indoor-foot').textContent = '';
+    }
     const RANGES = {'1h': 1, '6h': 6, '24h': 24, '7d': 168, '30d': 720};
     const COLORS = ['#4fa3ff', '#ffb454', '#5fd38d', '#ff6b81', '#b48cff', '#4dd0e1'];
     const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
@@ -1093,13 +1111,22 @@ data:
 
 
     class Handler(BaseHTTPRequestHandler):
+        def _public_request(self) -> bool:
+            hosts = [self.headers.get("Host", ""), self.headers.get("X-Forwarded-Host", "")]
+            return any(h.split(":")[0].strip().lower() == PUBLIC_HOST.lower() for h in hosts)
+
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
+            public = self._public_request()
             if parsed.path == "/":
-                payload, ctype = PAGE.replace("__LOC__", json.dumps({"lat": LOCATION_LAT, "lon": LOCATION_LON})).encode(), "text/html; charset=utf-8"
+                lat, lon = (PUBLIC_LOCATION_LAT, PUBLIC_LOCATION_LON) if public else (LOCATION_LAT, LOCATION_LON)
+                page = PAGE.replace("__LOC__", json.dumps({"lat": lat, "lon": lon})).replace(
+                    "__PUBLIC__", "true" if public else "false"
+                )
+                payload, ctype = page.encode(), "text/html; charset=utf-8"
             elif parsed.path == "/api/summary":
                 with lock:
-                    indoor = latest_rows()
+                    indoor = [] if public else latest_rows()
                 with astro_lock:
                     astro = astro_cache
                 payload = json.dumps(
@@ -1111,9 +1138,9 @@ data:
                     hours = int(parse_qs(parsed.query).get("hours", ["24"])[0])
                 except ValueError:
                     hours = 24
-                payload, ctype = json.dumps(history(hours)).encode(), "application/json"
+                payload, ctype = json.dumps(history(hours, public=public)).encode(), "application/json"
             elif parsed.path == "/api/latest":
-                payload, ctype = json.dumps(latest_rows()).encode(), "application/json"
+                payload, ctype = json.dumps([] if public else latest_rows()).encode(), "application/json"
             elif parsed.path == "/healthz":
                 payload, ctype = b"ok", "text/plain"
             else:

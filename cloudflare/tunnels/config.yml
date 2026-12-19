@@ -3,6 +3,9 @@
 # Climate page (Xiaomi BLE sensors). home.bosscher.ch is the homepage dashboard.
 - hostname: climate.bosscher.ch
   service: http://climate-sensors.climate-sensors.svc.cluster.local:8097
+# Public weather page: outdoor sensor + radar, no indoor sensors, city-centre marker.
+- hostname: weather.bosscher.ch
+  service: http://climate-sensors.climate-sensors.svc.cluster.local:8097
 - hostname: fusion.bosscher.ch
   service: http://fusion.fusion.svc.cluster.local:8080
 - hostname: shiori.bosscher.ch

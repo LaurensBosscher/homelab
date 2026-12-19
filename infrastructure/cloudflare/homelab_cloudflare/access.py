@@ -329,6 +329,24 @@ def create_access() -> Access:
         policies=[_binding(policies["allow-everyone"], 1)],
         opts=resource_opts(),
     )
+    # Exact hostname wins over *.bosscher.ch. Public weather page — outdoor
+    # data only, no indoor sensors, city-centre radar marker.
+    applications["weather"] = cloudflare.ZeroTrustAccessApplication(
+        "access-app-weather",
+        account_id=acct,
+        name="weather.bosscher.ch",
+        type="self_hosted",
+        domain="weather.bosscher.ch",
+        destinations=_public_destinations(["weather.bosscher.ch"]),
+        session_duration="24h",
+        app_launcher_visible=False,
+        auto_redirect_to_identity=False,
+        enable_binding_cookie=False,
+        http_only_cookie_attribute=False,
+        options_preflight_bypass=False,
+        policies=[_binding(policies["allow-everyone"], 1)],
+        opts=resource_opts(),
+    )
     for key, hostname in (
         ("kite", "kite.bosscher.ch"),
         ("shelfarr", "shelfarr.bosscher.ch"),
