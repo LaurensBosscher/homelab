@@ -54,6 +54,7 @@ function newState() {
     stationLiveTs: null,
     liveCursor: 0,
     singlePathVersion: 0,
+    rainExtremaVersion: 0,
     lastArchiveDay: null,
     periods: {},
     outdoor: {
@@ -341,7 +342,10 @@ export class RoomDO {
     }
     this.state = state;
     this.migrateBuckets();
-    await this.catchUpOldBacklog(state, Math.floor(Date.now() / 1000));
+    const now = Math.floor(Date.now() / 1000);
+    await this.catchUpOldBacklog(state, now);
+    const starts = ensurePeriods(state, now);
+    await this.ensureRainExtrema(state, starts);
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null) await this.ctx.storage.setAlarm(Date.now() + ALARM_INTERVAL_MS);
   }
@@ -620,6 +624,50 @@ export class RoomDO {
       warnings: state.warnings,
       extrema: buildExtrema(state, now),
     };
+  }
+
+  async backfillRainExtrema(state, starts) {
+    const where = this.isPublic ? "AND visibility = 'public'" : "";
+    const result = await this.env.DB.prepare(
+      `SELECT observed_at, payload FROM events
+       WHERE source = 'outdoor' ${where} AND observed_at >= ?
+       ORDER BY observed_at, seq LIMIT 50000`
+    )
+      .bind(starts.ytd.start)
+      .all();
+    const tips = [];
+    for (const row of result.results || []) {
+      const ts = Number(row.observed_at);
+      if (!Number.isFinite(ts)) continue;
+      let d;
+      try {
+        d = JSON.parse(row.payload);
+      } catch {
+        continue;
+      }
+      const delta = Number(d.rain_delta);
+      if (!(delta > 0)) continue;
+      let rate10 = delta;
+      for (let j = tips.length - 1; j >= 0; j--) {
+        if (tips[j][0] < ts - 600) break;
+        rate10 += tips[j][1];
+      }
+      tips.push([ts, delta]);
+      const rate = round((rate10 * 3600) / 600, 2);
+      for (const p of PERIODS) {
+        if (ts < starts[p].start) continue;
+        const store = (state.periods[p].values.rain_rate_mm_h ||= {});
+        if (!store.max || rate > store.max[0]) store.max = [rate, ts];
+      }
+    }
+  }
+
+  async ensureRainExtrema(state, starts) {
+    if ((state.rainExtremaVersion || 0) >= 1) return false;
+    await this.backfillRainExtrema(state, starts);
+    state.rainExtremaVersion = 1;
+    this.saveState(state);
+    return true;
   }
 
   async catchUpOldBacklog(state, now) {
@@ -979,8 +1027,9 @@ export class RoomDO {
       state.warnings = null;
       state.providerCacheVersion = 2;
     }
-    ensurePeriods(state, now);
+    const starts = ensurePeriods(state, now);
     let changed = false;
+    if (await this.ensureRainExtrema(state, starts)) changed = true;
     if (this.isPublic) {
       if (await this.ensureAstronomy(state, now)) changed = true;
       if (await this.ensureForecast(state, now)) changed = true;
