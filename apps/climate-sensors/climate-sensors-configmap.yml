@@ -621,9 +621,9 @@ data:
     .muted{color:var(--muted);font-size:.85rem}
     .hero{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
     .temp{font-size:3.2rem;font-weight:600;line-height:1}
-    .tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.6rem;margin-top:1rem}
-    @media (max-width:900px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
-    @media (max-width:600px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;margin-top:1rem}
+    @media (max-width:760px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
     .astro{display:flex;flex-wrap:wrap;gap:1.4rem;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .8rem}
     .astro .k{color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
     .astro .v{font-size:1.05rem;margin-top:.1rem}
@@ -774,7 +774,7 @@ data:
         $('o-health').textContent = hs.age_s == null ? '–' : hs.age_s < 60 ? hs.age_s + ' s ago' : Math.round(hs.age_s / 60) + ' min ago';
         $('o-health-sub').textContent = 'every ' + (hs.interval_s || 20) + ' s'
           + (hs.dropped_24h == null ? '' : ' · ' + hs.dropped_24h + ' missed/24h');
-        $('o-health-sub2').textContent = 'RSSI ' + (hs.rssi == null ? '–' : Math.round(hs.rssi) + ' dB')
+        $('o-health-sub2').textContent = 'RSSI ' + (hs.rssi == null ? '–' : Number(hs.rssi).toFixed(1) + ' dB')
           + ' · SNR ' + (hs.snr == null ? '–' : Number(hs.snr).toFixed(1) + ' dB');
         windRose($('g-rose'), o.wind_rose);
       }
