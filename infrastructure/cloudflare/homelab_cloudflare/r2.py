@@ -35,6 +35,7 @@ def create_r2_buckets() -> R2Buckets:
     by_name = {
         "r2-explorer": _bucket("r2-explorer", adopt=False),
         "save-games": _bucket("save-games", adopt=True),
+        "weather-events": _bucket("weather-events", adopt=True),
     }
     pulumi.export("r2_bucket_names", sorted(by_name))
     return R2Buckets(by_name=by_name)

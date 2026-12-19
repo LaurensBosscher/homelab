@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weather</title>
 <link rel="stylesheet" href="/styles.css">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 </head>
 <body>
 <header><h1><span id="live-dot" class="live-dot down" title="Live link status" aria-label="Live link status"></span><span id="page-title">Weather</span></h1><span id="updated" class="muted"></span></header>
@@ -90,10 +90,10 @@
     <table id="indoor"><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>Last update</th><th>24 h temp</th><th>24 h humidity</th></tr></thead><tbody></tbody></table>
   </div>
 
-  <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). <span id="indoor-foot">Indoor sensors over BLE. </span>Live updates over WebSocket; history refreshed every 5 minutes.<br>
+  <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). <span id="indoor-foot">Indoor sensors over BLE. </span>Live updates over WebSocket; history refreshes at the selected range's interval.<br>
   Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Remaining battery life is recalculated daily from elapsed time and the measured solar share. Astronomy/forecast values and weather scene from Open-Meteo.</p>
 </main>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

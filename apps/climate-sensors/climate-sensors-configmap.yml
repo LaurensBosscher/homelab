@@ -35,6 +35,8 @@ data:
     RTL_UDP_PORT = int(os.environ.get("RTL_UDP_PORT", "1514"))
     OUTBOX_BATCH = int(os.environ.get("OUTBOX_BATCH", "25"))
     SEND_INTERVAL = float(os.environ.get("SEND_INTERVAL", "2"))
+    STATION_ID = os.environ.get("STATION_ID", "3948").strip()
+    MAX_PERMANENT_ATTEMPTS = 5
 
     # "MAC=Name,MAC=Name". Names are per-MAC so the mapping survives sensor swaps.
     NAMES = {
@@ -85,6 +87,11 @@ data:
                 "last_error TEXT)"
             )
             conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS parked ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "event_id TEXT, payload TEXT, error TEXT, created_at INTEGER NOT NULL)"
+            )
         raw = meta_get(conn, "rain_last")
         if raw is not None:
             try:
@@ -278,6 +285,18 @@ data:
             send_ready.set()
 
 
+    def bounded_float(value, lo: float, hi: float) -> float | None:
+        if value is None:
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        if not (lo <= number <= hi):
+            return None
+        return number
+
+
     def parse_rtl_frame(packet: bytes) -> dict | None:
         try:
             text = packet.decode("utf-8", "replace")
@@ -289,11 +308,34 @@ data:
             return None
         if msg.get("model") != "Vevor-7in1":
             return None
+        if STATION_ID and str(msg.get("id")) != STATION_ID:
+            return None
         if msg.get("mic") not in (None, "CHECKSUM"):
             return None
-        if msg.get("temperature_C") is None or msg.get("humidity") is None:
+        temp = bounded_float(msg.get("temperature_C"), -50.0, 60.0)
+        hum = bounded_float(msg.get("humidity"), 0.0, 100.0)
+        if temp is None or hum is None:
             return None
+        msg["temperature_C"] = temp
+        msg["humidity"] = hum
+        msg["wind_avg_km_h"] = bounded_float(msg.get("wind_avg_km_h"), 0.0, 250.0)
+        msg["wind_max_km_h"] = bounded_float(msg.get("wind_max_km_h"), 0.0, 300.0)
+        msg["wind_dir_deg"] = bounded_float(msg.get("wind_dir_deg"), 0.0, 360.0)
+        msg["rain_mm"] = bounded_float(msg.get("rain_mm"), 0.0, 10000.0)
+        msg["uvi"] = bounded_float(msg.get("uvi"), 0.0, 30.0)
+        msg["light_lux"] = bounded_float(msg.get("light_lux"), 0.0, 200000.0)
+        msg["rssi"] = bounded_float(msg.get("rssi"), -200.0, 200.0)
+        msg["snr"] = bounded_float(msg.get("snr"), -200.0, 200.0)
         return msg
+
+
+    def touch_heartbeat(name: str) -> None:
+        try:
+            path = f"/data/heartbeat-{name}"
+            with open(path, "w", encoding="ascii") as handle:
+                handle.write(str(int(time.time())))
+        except OSError as exc:
+            print(f"heartbeat write failed ({name}): {exc}", flush=True)
 
 
     def udp_listener() -> None:
@@ -302,55 +344,61 @@ data:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", RTL_UDP_PORT))
         while True:
+            touch_heartbeat("udp")
             packet, _ = sock.recvfrom(4096)
             msg = parse_rtl_frame(packet)
             if not msg:
                 continue
             ts = int(time.time())
             rain = msg.get("rain_mm")
-            delta = 0.0
             with outbox_lock:
-                if rain is not None and rain_last is not None and rain >= rain_last:
-                    delta = round(rain - rain_last, 4)
+                delta: float | None = None
                 if rain is not None:
-                    rain_last = rain
-            data = {
-                "id": msg.get("id"),
-                "temp_C": msg.get("temperature_C"),
-                "humidity": msg.get("humidity"),
-                "wind_avg_km_h": msg.get("wind_avg_km_h"),
-                "wind_gust_km_h": msg.get("wind_max_km_h"),
-                "wind_dir_deg": msg.get("wind_dir_deg"),
-                "rain_mm": rain,
-                "rain_delta": delta,
-                "uvi": msg.get("uvi"),
-                "light_lux": msg.get("light_lux"),
-                "battery_ok": msg.get("battery_ok"),
-                "rssi": msg.get("rssi"),
-                "snr": msg.get("snr"),
-            }
-            event = {
-                "event_id": f"outdoor-{msg.get('id')}-{ts}-{uuid.uuid4().hex[:8]}",
-                "source": "outdoor",
-                "visibility": "public",
-                "observed_at": ts,
-                "schema_version": 1,
-                "data": data,
-            }
-            try:
-                conn = db_connect()
-                with outbox_lock, conn:
-                    enqueue(conn, event, ts)
+                    delta = round(rain - rain_last, 4) if rain_last is not None and rain >= rain_last else 0.0
+                data = {
+                    "id": msg.get("id"),
+                    "temp_C": msg.get("temperature_C"),
+                    "humidity": msg.get("humidity"),
+                    "wind_avg_km_h": msg.get("wind_avg_km_h"),
+                    "wind_gust_km_h": msg.get("wind_max_km_h"),
+                    "wind_dir_deg": msg.get("wind_dir_deg"),
+                    "rain_mm": rain,
+                    "rain_delta": delta,
+                    "uvi": msg.get("uvi"),
+                    "light_lux": msg.get("light_lux"),
+                    "battery_ok": msg.get("battery_ok"),
+                    "rssi": msg.get("rssi"),
+                    "snr": msg.get("snr"),
+                }
+                event = {
+                    "event_id": f"outdoor-{msg.get('id')}-{ts}-{uuid.uuid4().hex[:8]}",
+                    "source": "outdoor",
+                    "visibility": "public",
+                    "observed_at": ts,
+                    "schema_version": 1,
+                    "data": data,
+                }
+                try:
+                    conn = db_connect()
+                    with conn:
+                        enqueue(conn, event, ts)
+                        if rain is not None:
+                            meta_set(conn, "rain_last", str(rain))
+                    conn.close()
                     if rain is not None:
-                        meta_set(conn, "rain_last", str(rain))
-                conn.close()
-                send_ready.set()
-            except Exception as exc:
-                print(f"outbox insert failed: {exc}", flush=True)
+                        rain_last = rain
+                    send_ready.set()
+                except Exception as exc:
+                    print(f"outbox insert failed: {exc}", flush=True)
 
 
     def signature(secret: str, timestamp: str, body: bytes) -> str:
         return hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
 
 
     def send_batch(events: list[dict]) -> None:
@@ -367,17 +415,35 @@ data:
                 "X-Weather-Signature": signature(INGEST_SECRET, ts, body),
             },
         )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            resp.read()
+        opener = urllib.request.build_opener(NoRedirect)
+        with opener.open(req, timeout=20) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"ingest HTTP {resp.status}")
+            ctype = resp.headers.get("content-type", "")
+            if "application/json" not in ctype.lower():
+                raise RuntimeError(f"ingest non-json response: {ctype}")
+            raw = resp.read()
+        try:
+            ack = json.loads(raw)
+        except Exception as exc:
+            raise RuntimeError(f"ingest bad json acknowledgment: {exc}") from exc
+        if not isinstance(ack, dict) or ack.get("ok") is not True:
+            raise RuntimeError(f"ingest rejected: {ack!r}")
+        expected = {e.get("event_id") for e in events}
+        acked = set(ack.get("event_ids") or [])
+        if not expected.issubset(acked):
+            raise RuntimeError("ingest acknowledgment missing event_ids")
 
 
     def sender_loop() -> None:
         if not INGEST_SECRET:
             print("INGEST_SECRET not set; outbox sender disabled", flush=True)
             while True:
+                touch_heartbeat("sender")
                 time.sleep(30)
         backoff = 1.0
         while True:
+            touch_heartbeat("sender")
             conn = db_connect()
             rows = conn.execute("SELECT id, payload FROM outbox ORDER BY id LIMIT ?", (OUTBOX_BATCH,)).fetchall()
             conn.close()
@@ -385,11 +451,29 @@ data:
                 send_ready.clear()
                 send_ready.wait(timeout=SEND_INTERVAL)
                 continue
-            events = []
             ids = []
+            events = []
+            invalid = []
             for r in rows:
+                try:
+                    event = json.loads(r["payload"])
+                except Exception as exc:
+                    invalid.append((r["id"], r["payload"], f"invalid payload: {exc}"))
+                    continue
                 ids.append(r["id"])
-                events.append(json.loads(r["payload"]))
+                events.append(event)
+            if invalid:
+                conn = db_connect()
+                with conn:
+                    conn.executemany(
+                        "INSERT INTO parked (event_id, payload, error, created_at) VALUES (?, ?, ?, ?)",
+                        [("invalid-outbox", p, e, int(time.time())) for _, p, e in invalid],
+                    )
+                    conn.executemany("DELETE FROM outbox WHERE id = ?", [(i,) for i, _, _ in invalid])
+                conn.close()
+                print(f"parked {len(invalid)} invalid outbox rows", flush=True)
+            if not events:
+                continue
             try:
                 send_batch(events)
                 conn = db_connect()
@@ -406,6 +490,18 @@ data:
                         "UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?",
                         [(f"HTTP {exc.code}: {detail}", i) for i in ids],
                     )
+                    if exc.code in (400, 413, 422):
+                        stale = conn.execute(
+                            "SELECT id, event_id, payload FROM outbox WHERE attempts >= ? AND id IN (%s)"
+                            % ",".join("?" for _ in ids),
+                            [MAX_PERMANENT_ATTEMPTS, *ids],
+                        ).fetchall()
+                        if stale:
+                            conn.executemany(
+                                "INSERT INTO parked (event_id, payload, error, created_at) VALUES (?, ?, ?, ?)",
+                                [(r["event_id"], r["payload"], f"HTTP {exc.code}: {detail}", int(time.time())) for r in stale],
+                            )
+                            conn.executemany("DELETE FROM outbox WHERE id = ?", [(r["id"],) for r in stale])
                 conn.close()
                 print(f"ingest HTTP {exc.code}: {detail}", flush=True)
                 time.sleep(min(30.0, backoff * 2))
@@ -423,11 +519,20 @@ data:
                 backoff = min(30.0, backoff * 2)
 
 
+    def run_forever(name: str, fn) -> None:
+        while True:
+            try:
+                fn()
+            except Exception as exc:
+                print(f"{name} thread crashed, restarting: {exc}", flush=True)
+                time.sleep(5)
+
+
     async def main() -> None:
         init_outbox()
         migrate_legacy()
-        threading.Thread(target=sender_loop, daemon=True).start()
-        threading.Thread(target=udp_listener, daemon=True).start()
+        threading.Thread(target=run_forever, args=("sender", sender_loop), daemon=True).start()
+        threading.Thread(target=run_forever, args=("udp", udp_listener), daemon=True).start()
         scanner = BleakScanner(
             detection_callback=on_advertisement,
             scanning_mode="passive",
@@ -435,6 +540,7 @@ data:
         )
         async with scanner:
             while True:
+                touch_heartbeat("main")
                 await asyncio.sleep(WRITE_INTERVAL)
                 flush()
 

@@ -17,14 +17,16 @@ import {
 
 const ALARM_INTERVAL_MS = 60_000;
 const ASTRO_REFRESH_S = 1800;
-const HIST_RES = { 1: 60, 6: 120, 24: 300, 168: 900, 720: 3600 };
+const FETCH_TIMEOUT_MS = 5000;
+const HIST_RES = { 1: 60, 6: 60, 24: 300, 168: 3600, 720: 3600 };
 const RESOLUTIONS = [
-  { res: 60, maxAge: 3 * 3600 },
-  { res: 120, maxAge: 9 * 3600 },
+  { res: 60, maxAge: 8 * 3600 },
   { res: 300, maxAge: 27 * 3600 },
-  { res: 900, maxAge: 8 * 86400 },
   { res: 3600, maxAge: 32 * 86400 },
 ];
+const BUCKET_COLUMNS = `res, ts, mac, n,
+  temp_n, temp_sum, hum_n, hum_sum, wind_n, wind_avg_sum, wind_gust_max,
+  rain_n, rain_sum, lux_n, lux_sum, uvi_n, uvi_max, dir_n, sin_sum, cos_sum`;
 const PERIODS = ["day", "wtd", "mtd", "ytd"];
 const WARN_TYPE_LABELS = {
   1: "Thunderstorm",
@@ -58,7 +60,7 @@ function newState() {
     solarSamplesTotal: 0,
     liveCursor: 0,
     bucketCursor: 0,
-    historyVersion: 0,
+    lastArchiveDay: null,
     periods: {},
     outdoor: {
       latest: null,
@@ -340,20 +342,28 @@ export class RoomDO {
     this.env = env;
     this.isPublic = ctx.id.name === "public";
     this.sql = ctx.storage.sql;
+    this.state = null;
     this.sql.exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
     this.sql.exec(
-      `CREATE TABLE IF NOT EXISTS buckets (
+      `CREATE TABLE IF NOT EXISTS buckets2 (
         res INTEGER NOT NULL,
         ts INTEGER NOT NULL,
         mac TEXT NOT NULL,
-        n INTEGER NOT NULL,
+        n INTEGER NOT NULL DEFAULT 0,
+        temp_n INTEGER NOT NULL DEFAULT 0,
         temp_sum REAL NOT NULL DEFAULT 0,
+        hum_n INTEGER NOT NULL DEFAULT 0,
         hum_sum REAL NOT NULL DEFAULT 0,
+        wind_n INTEGER NOT NULL DEFAULT 0,
         wind_avg_sum REAL NOT NULL DEFAULT 0,
         wind_gust_max REAL,
+        rain_n INTEGER NOT NULL DEFAULT 0,
         rain_sum REAL NOT NULL DEFAULT 0,
+        lux_n INTEGER NOT NULL DEFAULT 0,
         lux_sum REAL NOT NULL DEFAULT 0,
+        uvi_n INTEGER NOT NULL DEFAULT 0,
         uvi_max REAL,
+        dir_n INTEGER NOT NULL DEFAULT 0,
         sin_sum REAL NOT NULL DEFAULT 0,
         cos_sum REAL NOT NULL DEFAULT 0,
         PRIMARY KEY (res, ts, mac)
@@ -372,8 +382,33 @@ export class RoomDO {
       await this.seedSolar(state);
       this.saveState(state);
     }
+    this.state = state;
+    this.migrateBuckets();
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null) await this.ctx.storage.setAlarm(Date.now() + ALARM_INTERVAL_MS);
+  }
+
+  migrateBuckets() {
+    const done = this.sql.exec("SELECT v FROM kv WHERE k = 'buckets_v2_migrated'").toArray();
+    if (done.length) return;
+    const hasOld = this.sql
+      .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'buckets'")
+      .toArray();
+    this.ctx.storage.transactionSync(() => {
+      if (hasOld.length) {
+        this.sql.exec(
+          `INSERT OR IGNORE INTO buckets2
+             (res, ts, mac, n, temp_n, temp_sum, hum_n, hum_sum, wind_n, wind_avg_sum,
+              wind_gust_max, rain_n, rain_sum, lux_n, lux_sum, uvi_n, uvi_max, dir_n, sin_sum, cos_sum)
+           SELECT res, ts, mac, n, n, temp_sum, n, hum_sum, n, wind_avg_sum,
+                  wind_gust_max, n, rain_sum, n, lux_sum,
+                  CASE WHEN uvi_max IS NULL THEN 0 ELSE n END, uvi_max, n, sin_sum, cos_sum
+           FROM buckets WHERE res IN (60, 300, 3600)`
+        );
+        this.sql.exec("DROP TABLE buckets");
+      }
+      this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES ('buckets_v2_migrated', '1')");
+    });
   }
 
   async seedSolar(state) {
@@ -411,33 +446,19 @@ export class RoomDO {
   }
 
   saveState(state) {
-    this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES ('state', ?)", JSON.stringify(state));
-  }
-
-  getKv(key) {
-    const rows = this.sql.exec("SELECT v FROM kv WHERE k = ?", key).toArray();
-    if (!rows.length) return null;
-    try {
-      return JSON.parse(rows[0].v);
-    } catch {
-      return null;
-    }
-  }
-
-  putKv(key, value) {
-    this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", key, JSON.stringify(value));
+    this.sql.exec(
+      "INSERT INTO kv (k, v) VALUES ('state', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+      JSON.stringify(state)
+    );
   }
 
   async ensureAstronomy(state, now) {
     if (state.astro && now - state.astro.updated_ts < ASTRO_REFRESH_S) return false;
     if (state.astroFailedTs && now - state.astroFailedTs < 300) return false;
     const env = this.env;
-    const lat = this.isPublic
-      ? env.PUBLIC_LOCATION_LAT
-      : env.PRIVATE_LOCATION_LAT || env.PUBLIC_LOCATION_LAT;
-    const lon = this.isPublic
-      ? env.PUBLIC_LOCATION_LON
-      : env.PRIVATE_LOCATION_LON || env.PUBLIC_LOCATION_LON;
+    // Sunrise/sunset and UV are city-level; use one public location for both views.
+    const lat = env.PUBLIC_LOCATION_LAT;
+    const lon = env.PUBLIC_LOCATION_LON;
     const url =
       "https://api.open-meteo.com/v1/forecast" +
       `?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
@@ -445,7 +466,10 @@ export class RoomDO {
       "&daily=sunrise,sunset,daylight_duration,uv_index_max" +
       "&timezone=Europe%2FZurich&forecast_days=1";
     try {
-      const resp = await fetch(url, { headers: { "user-agent": "bosscher-weather-worker" } });
+      const resp = await fetch(url, {
+        headers: { "user-agent": "bosscher-weather-worker" },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
       if (!resp.ok) throw new Error(`open-meteo ${resp.status}`);
       const j = await resp.json();
       const cur = j.current || {};
@@ -487,6 +511,7 @@ export class RoomDO {
           accept: "application/json",
           "user-agent": "android-31 ch.admin.meteoswiss-2160000",
         },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!resp.ok) throw new Error(`meteoswiss ${resp.status}`);
       const j = await resp.json();
@@ -525,6 +550,7 @@ export class RoomDO {
           "accept-language": "en",
           "user-agent": "android-31 ch.admin.meteoswiss-2160000",
         },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!resp.ok) throw new Error(`meteoswiss warnings ${resp.status}`);
       const j = await resp.json();
@@ -605,7 +631,7 @@ export class RoomDO {
       const lux = latest.light_lux;
       outdoor = {
         ts: latest.ts,
-        id: latest.id,
+        id: this.isPublic ? null : latest.id,
         temp_C: temp,
         humidity: latest.humidity,
         wind_avg_km_h: latest.wind_avg_km_h,
@@ -630,8 +656,8 @@ export class RoomDO {
           interval_s: PACKET_INTERVAL_S,
           packets_24h: packetTimes.length,
           dropped_24h: dropped,
-          rssi: latest.rssi,
-          snr: latest.snr,
+          rssi: this.isPublic ? null : latest.rssi,
+          snr: this.isPublic ? null : latest.snr,
         },
         day: {
           tmin: out.day.tmin,
@@ -663,10 +689,11 @@ export class RoomDO {
     await this.ready;
     const now = Math.floor(Date.now() / 1000);
     const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
-    const state = this.loadState() || newState();
+    const state = this.state;
     const starts = ensurePeriods(state, now);
     let applied = 0;
-    for (const event of events) {
+    const sorted = [...events].sort((a, b) => Number(a.seq) - Number(b.seq));
+    for (const event of sorted) {
       const seq = Number(event.seq);
       if (!Number.isFinite(seq) || seq <= state.liveCursor) continue;
       let data;
@@ -691,88 +718,216 @@ export class RoomDO {
       state.liveCursor = seq;
       applied++;
     }
-    ensureBattery(state, now, solarMin);
-    pruneState(state, now);
-    this.saveState(state);
-    if (applied) await this.broadcast(this.buildSnapshot(state, now));
+    if (applied) {
+      ensureBattery(state, now, solarMin);
+      pruneState(state, now);
+      this.saveState(state);
+      await this.broadcast(this.buildSnapshot(state, now));
+    }
     return { ok: true, applied };
   }
 
-  async updateBucket(event) {
-    const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+  accumulateBucket(acc, event, data) {
     const ts = Number(event.observed_at);
     if (!Number.isFinite(ts)) return;
     const outdoor = event.source === "outdoor";
     const mac = outdoor ? "outdoor" : String(data.mac || "indoor").toUpperCase();
-    const temp = Number(data.temp_C ?? data.temp ?? 0) || 0;
-    const hum = Number(data.humidity ?? 0) || 0;
-    const windAvg = outdoor ? Number(data.wind_avg_km_h ?? 0) || 0 : 0;
-    const gust = outdoor && data.wind_gust_km_h != null ? Number(data.wind_gust_km_h) : null;
-    const rain = outdoor ? Number(data.rain_delta ?? 0) || 0 : 0;
-    const lux = outdoor ? Number(data.light_lux ?? 0) || 0 : 0;
-    const uvi = outdoor && data.uvi != null ? Number(data.uvi) : null;
+    const num = (v) => {
+      if (v == null || v === "") return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+    const temp = num(data.temp_C ?? data.temp);
+    const hum = num(data.humidity);
+    const windAvg = outdoor ? num(data.wind_avg_km_h) : null;
+    const gust = outdoor ? num(data.wind_gust_km_h) : null;
+    const rain = outdoor ? num(data.rain_delta) : null;
+    const lux = outdoor ? num(data.light_lux) : null;
+    const uvi = outdoor ? num(data.uvi) : null;
+    const dir = outdoor ? num(data.wind_dir_deg) : null;
     let sin = 0;
     let cos = 0;
-    if (outdoor && data.wind_dir_deg != null) {
-      const rad = (Number(data.wind_dir_deg) * Math.PI) / 180;
+    if (dir != null) {
+      const rad = (dir * Math.PI) / 180;
       sin = Math.sin(rad);
       cos = Math.cos(rad);
     }
     for (const { res } of RESOLUTIONS) {
       const bucket = Math.floor(ts / res) * res;
+      const key = `${res}|${bucket}|${mac}`;
+      let a = acc.get(key);
+      if (!a) {
+        a = {
+          res,
+          ts: bucket,
+          mac,
+          n: 0,
+          temp_n: 0,
+          temp_sum: 0,
+          hum_n: 0,
+          hum_sum: 0,
+          wind_n: 0,
+          wind_avg_sum: 0,
+          wind_gust_max: null,
+          rain_n: 0,
+          rain_sum: 0,
+          lux_n: 0,
+          lux_sum: 0,
+          uvi_n: 0,
+          uvi_max: null,
+          dir_n: 0,
+          sin_sum: 0,
+          cos_sum: 0,
+        };
+        acc.set(key, a);
+      }
+      a.n += 1;
+      if (temp != null) {
+        a.temp_n += 1;
+        a.temp_sum += temp;
+      }
+      if (hum != null) {
+        a.hum_n += 1;
+        a.hum_sum += hum;
+      }
+      if (windAvg != null) {
+        a.wind_n += 1;
+        a.wind_avg_sum += windAvg;
+      }
+      if (gust != null && (a.wind_gust_max == null || gust > a.wind_gust_max)) a.wind_gust_max = gust;
+      if (rain != null) {
+        a.rain_n += 1;
+        a.rain_sum += rain;
+      }
+      if (lux != null) {
+        a.lux_n += 1;
+        a.lux_sum += lux;
+      }
+      if (uvi != null) {
+        a.uvi_n += 1;
+        if (a.uvi_max == null || uvi > a.uvi_max) a.uvi_max = uvi;
+      }
+      if (dir != null) {
+        a.dir_n += 1;
+        a.sin_sum += sin;
+        a.cos_sum += cos;
+      }
+    }
+  }
+
+  upsertBuckets(acc) {
+    for (const a of acc.values()) {
       this.sql.exec(
-        `INSERT INTO buckets
-           (res, ts, mac, n, temp_sum, hum_sum, wind_avg_sum, wind_gust_max, rain_sum, lux_sum,
-            uvi_max, sin_sum, cos_sum)
-         VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO buckets2 (${BUCKET_COLUMNS})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(res, ts, mac) DO UPDATE SET
-           n = n + 1,
+           n = n + excluded.n,
+           temp_n = temp_n + excluded.temp_n,
            temp_sum = temp_sum + excluded.temp_sum,
+           hum_n = hum_n + excluded.hum_n,
            hum_sum = hum_sum + excluded.hum_sum,
+           wind_n = wind_n + excluded.wind_n,
            wind_avg_sum = wind_avg_sum + excluded.wind_avg_sum,
            wind_gust_max = CASE
              WHEN excluded.wind_gust_max IS NULL THEN wind_gust_max
              WHEN wind_gust_max IS NULL OR excluded.wind_gust_max > wind_gust_max THEN excluded.wind_gust_max
              ELSE wind_gust_max END,
+           rain_n = rain_n + excluded.rain_n,
            rain_sum = rain_sum + excluded.rain_sum,
+           lux_n = lux_n + excluded.lux_n,
            lux_sum = lux_sum + excluded.lux_sum,
+           uvi_n = uvi_n + excluded.uvi_n,
            uvi_max = CASE
              WHEN excluded.uvi_max IS NULL THEN uvi_max
              WHEN uvi_max IS NULL OR excluded.uvi_max > uvi_max THEN excluded.uvi_max
              ELSE uvi_max END,
+           dir_n = dir_n + excluded.dir_n,
            sin_sum = sin_sum + excluded.sin_sum,
            cos_sum = cos_sum + excluded.cos_sum`,
-        res,
-        bucket,
-        mac,
-        temp,
-        hum,
-        windAvg,
-        gust,
-        rain,
-        lux,
-        uvi,
-        sin,
-        cos
+        a.res,
+        a.ts,
+        a.mac,
+        a.n,
+        a.temp_n,
+        a.temp_sum,
+        a.hum_n,
+        a.hum_sum,
+        a.wind_n,
+        a.wind_avg_sum,
+        a.wind_gust_max,
+        a.rain_n,
+        a.rain_sum,
+        a.lux_n,
+        a.lux_sum,
+        a.uvi_n,
+        a.uvi_max,
+        a.dir_n,
+        a.sin_sum,
+        a.cos_sum
       );
     }
+  }
+
+  async archiveCompletedDay(now) {
+    const bucket = this.env.ARCHIVE;
+    if (!bucket) return false;
+    const daySec = 86400;
+    const today = Math.floor(now / daySec) * daySec;
+    const dayStart = today - daySec;
+    const key = new Date(dayStart * 1000).toISOString().slice(0, 10);
+    const state = this.state;
+    if (state.lastArchiveDay === key) return false;
+    const visibility = this.isPublic ? "public" : "private";
+    const lagging = await this.env.DB.prepare(
+      `SELECT seq FROM events WHERE visibility = ? AND received_at >= ? AND received_at < ? AND seq > ? LIMIT 1`
+    )
+      .bind(visibility, dayStart, today, state.bucketCursor || 0)
+      .first();
+    if (lagging) return false;
+    const allRows = [];
+    let cursor = 0;
+    while (true) {
+      const res = await this.env.DB.prepare(
+        `SELECT seq, event_id, visibility, source, observed_at, received_at, schema_version, payload
+         FROM events
+         WHERE visibility = ? AND received_at >= ? AND received_at < ? AND seq > ? AND seq <= ?
+         ORDER BY seq LIMIT 1000`
+      )
+        .bind(visibility, dayStart, today, cursor, state.bucketCursor || 0)
+        .all();
+      const rows = res.results || [];
+      if (!rows.length) break;
+      for (const row of rows) allRows.push(row);
+      cursor = rows[rows.length - 1].seq;
+      if (rows.length < 1000) break;
+    }
+    if (allRows.length) {
+      const lines = allRows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+      const prefix = this.isPublic ? "public" : "private";
+      await bucket.put(`events/${prefix}/${key.slice(0, 7)}/${key}.jsonl`, lines, {
+        httpMetadata: { contentType: "application/x-ndjson" },
+      });
+      for (let i = 0; i < allRows.length; i += 100) {
+        const chunk = allRows.slice(i, i + 100).map((r) => r.seq);
+        const ph = chunk.map(() => "?").join(",");
+        await this.env.DB.prepare(`DELETE FROM events WHERE seq IN (${ph})`).bind(...chunk).run();
+      }
+    }
+    state.lastArchiveDay = key;
+    return true;
   }
 
   async runAlarm() {
     await this.ready;
     const now = Math.floor(Date.now() / 1000);
-    const state = this.loadState() || newState();
+    const state = this.state;
     const starts = ensurePeriods(state, now);
     const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
     let changed = false;
-    const astroChanged = await this.ensureAstronomy(state, now);
-    if (astroChanged) changed = true;
-    const forecastChanged = await this.ensureForecast(state, now);
-    if (forecastChanged) changed = true;
-    const warningsChanged = await this.ensureWarnings(state, now);
-    if (warningsChanged) changed = true;
+    if (await this.ensureAstronomy(state, now)) changed = true;
+    if (await this.ensureForecast(state, now)) changed = true;
+    if (await this.ensureWarnings(state, now)) changed = true;
 
-    let maxSeq = state.bucketCursor || 0;
     let processed = 0;
     const where = this.isPublic ? "AND visibility = 'public'" : "";
     for (let round = 0; round < 4 && processed < 2000; round++) {
@@ -780,49 +935,49 @@ export class RoomDO {
         `SELECT seq, event_id, visibility, source, observed_at, received_at, payload
          FROM events WHERE seq > ? ${where} ORDER BY seq LIMIT 500`
       )
-        .bind(maxSeq)
+        .bind(state.bucketCursor || 0)
         .all();
       const rows = result.results || [];
       if (!rows.length) break;
-      for (const row of rows) {
-        const event = {
-          seq: row.seq,
-          event_id: row.event_id,
-          visibility: row.visibility,
-          source: row.source,
-          observed_at: row.observed_at,
-          data: row.payload,
-        };
-        await this.updateBucket(event);
-        if (row.seq > state.liveCursor) {
-          let parsed;
+      const acc = new Map();
+      let liveChanged = false;
+      this.ctx.storage.transactionSync(() => {
+        for (const row of rows) {
+          let parsed = null;
           try {
             parsed = JSON.parse(row.payload);
           } catch {
             parsed = null;
           }
           if (parsed) {
-            const ev = { ...event, data: parsed };
-            if (ev.source === "indoor") applyIndoorEvent(state, ev, now);
-            else applyOutdoorEvent(state, ev, starts, now, solarMin, state.stationLiveTs);
-            state.liveCursor = row.seq;
-            changed = true;
+            const event = {
+              seq: row.seq,
+              event_id: row.event_id,
+              visibility: row.visibility,
+              source: row.source,
+              observed_at: row.observed_at,
+              data: parsed,
+            };
+            this.accumulateBucket(acc, event, parsed);
+            if (row.seq > state.liveCursor) {
+              if (event.source === "indoor") applyIndoorEvent(state, event, now);
+              else applyOutdoorEvent(state, event, starts, now, solarMin, state.stationLiveTs);
+              state.liveCursor = row.seq;
+              liveChanged = true;
+            }
           }
         }
-        maxSeq = row.seq;
-        processed++;
-        if (processed >= 2000) break;
-      }
-      state.bucketCursor = maxSeq;
+        this.upsertBuckets(acc);
+        state.bucketCursor = rows[rows.length - 1].seq;
+      });
+      if (liveChanged) changed = true;
+      processed += rows.length;
       if (rows.length < 500) break;
     }
-    if (processed > 0) {
-      state.bucketCursor = maxSeq;
-      state.historyVersion = (state.historyVersion || 0) + 1;
-    }
     for (const { res, maxAge } of RESOLUTIONS) {
-      this.sql.exec("DELETE FROM buckets WHERE res = ? AND ts < ?", res, now - maxAge);
+      this.sql.exec("DELETE FROM buckets2 WHERE res = ? AND ts < ?", res, now - maxAge);
     }
+    if (await this.archiveCompletedDay(now)) changed = true;
     ensureBattery(state, now, solarMin);
     pruneState(state, now);
     this.saveState(state);
@@ -853,17 +1008,12 @@ export class RoomDO {
 
   async buildHistory(state, hours, now) {
     const res = HIST_RES[hours];
-    const cacheKey = `hist:${hours}`;
-    const cached = this.getKv(cacheKey);
-    if (cached && cached.version === state.historyVersion && cached.payload && now - (cached.ts || 0) < 300) {
-      return cached.payload;
-    }
     const since = now - hours * 3600;
     const rows = this.sql
       .exec(
-        `SELECT ts, mac, n, temp_sum, hum_sum, wind_avg_sum, wind_gust_max, rain_sum, lux_sum,
-                uvi_max, sin_sum, cos_sum
-         FROM buckets WHERE res = ? AND ts >= ? ORDER BY ts`,
+        `SELECT ts, mac, n, temp_n, temp_sum, hum_n, hum_sum, wind_n, wind_avg_sum, wind_gust_max,
+                rain_n, rain_sum, lux_n, lux_sum, uvi_n, uvi_max, dir_n, sin_sum, cos_sum
+         FROM buckets2 WHERE res = ? AND ts >= ? ORDER BY ts`,
         res,
         since
       )
@@ -871,44 +1021,42 @@ export class RoomDO {
     const outdoor = [];
     const indoor = {};
     for (const r of rows) {
+      const temp = r.temp_n ? r.temp_sum / r.temp_n : null;
+      const hum = r.hum_n ? r.hum_sum / r.hum_n : null;
+      const windAvg = r.wind_n ? r.wind_avg_sum / r.wind_n : null;
+      const s = Number(r.sin_sum) || 0;
+      const c = Number(r.cos_sum) || 0;
+      let windDir = null;
+      if (r.dir_n && (Math.abs(s) > 1e-6 || Math.abs(c) > 1e-6)) {
+        windDir = round(((Math.atan2(s, c) * 180) / Math.PI + 360) % 360, 1);
+      }
       if (r.mac === "outdoor") {
-        const n = Number(r.n) || 1;
-        const temp = r.temp_sum / n;
-        const hum = r.hum_sum / n;
-        const windAvg = r.wind_avg_sum / n;
-        const s = Number(r.sin_sum) || 0;
-        const c = Number(r.cos_sum) || 0;
-        let windDir = null;
-        if (Math.abs(s) > 1e-6 || Math.abs(c) > 1e-6) {
-          windDir = round(((Math.atan2(s, c) * 180) / Math.PI + 360) % 360, 1);
-        }
-        const [fl] = feelsLike(temp, windAvg, hum);
+        const [fl] = temp == null ? [null, "air temperature"] : feelsLike(temp, windAvg ?? 0, hum ?? 0);
         outdoor.push({
           ts: r.ts,
           temp,
           humidity: hum,
           wind_avg: windAvg,
           wind_gust: r.wind_gust_max ?? null,
-          rain: Number(r.rain_sum) || 0,
-          lux: r.lux_sum / n,
-          uvi: r.uvi_max ?? null,
+          rain: r.rain_n ? Number(r.rain_sum) || 0 : null,
+          lux: r.lux_n ? r.lux_sum / r.lux_n : null,
+          uvi: r.uvi_n ? r.uvi_max ?? null : null,
           wind_dir: windDir,
-          feels_like: fl,
+          feels_like: temp == null ? null : fl,
           wind_chill: windChill(temp, windAvg),
           dew_point: hum > 0 ? dewPoint(temp, hum) : null,
           heat_index: heatIndex(temp, hum),
         });
       } else {
-        const n = Number(r.n) || 1;
         const name = state.indoor?.[r.mac]?.name || r.mac;
         (indoor[name] ||= []).push({
           ts: r.ts,
-          temp: r.temp_sum / n,
-          humidity: r.hum_sum / n,
+          temp,
+          humidity: hum,
         });
       }
     }
-    const payload = {
+    return {
       bucket: res,
       hours,
       since,
@@ -916,8 +1064,6 @@ export class RoomDO {
       outdoor,
       indoor: this.isPublic ? {} : indoor,
     };
-    this.putKv(cacheKey, { version: state.historyVersion, ts: now, payload });
-    return payload;
   }
 
   async fetch(request) {
@@ -928,12 +1074,7 @@ export class RoomDO {
       if (request.headers.get("Upgrade") !== "websocket") {
         return new Response("Expected WebSocket upgrade", { status: 426 });
       }
-      const state = this.loadState() || newState();
-      let astroDirty = await this.ensureAstronomy(state, now);
-      if (await this.ensureForecast(state, now)) astroDirty = true;
-      if (await this.ensureWarnings(state, now)) astroDirty = true;
-      if (astroDirty) this.saveState(state);
-      const snapshot = this.buildSnapshot(state, now);
+      const snapshot = this.buildSnapshot(this.state, now);
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server);
@@ -941,25 +1082,16 @@ export class RoomDO {
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/summary") {
-      const state = this.loadState() || newState();
-      let dirty = await this.ensureAstronomy(state, now);
-      if (await this.ensureForecast(state, now)) dirty = true;
-      if (await this.ensureWarnings(state, now)) dirty = true;
-      if (dirty) this.saveState(state);
-      const snapshot = this.buildSnapshot(state, now);
-      this.saveState(state);
-      return jsonResponse(snapshot);
+      return jsonResponse(this.buildSnapshot(this.state, now));
     }
     if (url.pathname === "/history") {
       const hours = Number(url.searchParams.get("hours") || 24);
       if (!HIST_RES[hours]) return jsonResponse({ error: "unsupported hours" }, 400);
-      const state = this.loadState() || newState();
-      const payload = await this.buildHistory(state, hours, now);
+      const payload = await this.buildHistory(this.state, hours, now);
       return jsonResponse(payload);
     }
     if (url.pathname === "/latest") {
-      const state = this.loadState() || newState();
-      return jsonResponse(this.isPublic ? [] : buildIndoorRows(state, now));
+      return jsonResponse(this.isPublic ? [] : buildIndoorRows(this.state, now));
     }
     if (url.pathname === "/apply" && request.method === "POST") {
       let body;

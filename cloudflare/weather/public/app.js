@@ -6,6 +6,7 @@ let range = localStorage.getItem("climateRange") || "24h";
 let historyFetchedAt = 0;
 
 const RANGES = { "1h": 1, "6h": 6, "24h": 24, "7d": 168, "30d": 720 };
+const HISTORY_REFRESH_MS = { "1h": 60000, "6h": 120000, "24h": 300000, "7d": 3600000, "30d": 3600000 };
 const COLORS = ["#4fa3ff", "#ffb454", "#5fd38d", "#ff6b81", "#b48cff", "#4dd0e1"];
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 const WMO_COND = {
@@ -100,7 +101,12 @@ function renderWarnings(w) {
     const from = it.valid_from != null ? fmtWarningTs(it.valid_from) : "";
     const until = it.valid_until != null ? fmtWarningTs(it.valid_until) : "";
     const valid = [from ? "from " + from : "", until ? "until " + until : ""].filter(Boolean).join(" · ");
-    const link = it.link ? ` <a href="${esc(it.link)}" target="_blank" rel="noopener">Details</a>` : "";
+    let href = null;
+    try {
+      const parsed = new URL(it.link);
+      if (parsed.protocol === "https:") href = parsed.href;
+    } catch { /* ignore invalid link */ }
+    const link = href ? ` <a href="${esc(href)}" target="_blank" rel="noopener noreferrer">Details</a>` : "";
     return `<div class="warning level-${lvl}"><b>MeteoSwiss warning · ${esc(it.type_label || "Weather warning")} · Level ${lvl} (${levelLabel})${valid ? " · " + esc(valid) : ""}</b>${esc(it.text || "")}${link}</div>`;
   }).join("");
 }
@@ -269,7 +275,7 @@ function renderSummary(d) {
     $("o-heat-sub").textContent = o.heat_index_C == null ? "only ≥ 27 °C" : "heat index";
     $("o-dew").textContent = f1(o.dew_point_C) + " °C";
     $("o-dew-sub").textContent = "";
-    $("o-id").textContent = "· ID " + o.id;
+    $("o-id").textContent = o.id == null ? "" : "· ID " + o.id;
     $("o-hum").textContent = (o.humidity == null ? "–" : o.humidity) + " %";
     $("o-wind").textContent = f1(o.wind_avg_km_h) + " km/h";
     $("o-gust").textContent = "gust " + f1(o.wind_gust_km_h);
@@ -313,9 +319,9 @@ function renderSummary(d) {
 
 function renderIndoor(rows) {
   document.querySelector("#indoor tbody").innerHTML = rows.map((r) =>
-    `<tr><td>${esc(r.name)}<div class="muted">${esc(r.mac)}, ${r.rssi} dBm</div></td>
+    `<tr><td>${esc(r.name)}<div class="muted">${esc(r.mac)}, ${esc(r.rssi)} dBm</div></td>
      <td>${f1(r.temp)} °C</td><td>${f1(r.humidity)} %</td>
-     <td>${r.battery == null ? "–" : r.battery + " %"}</td>
+     <td>${r.battery == null ? "–" : esc(r.battery) + " %"}</td>
      <td class="muted">${fmtAgo(r.ts)}</td>
      <td class="muted">${f1(r.temp_min)} – ${f1(r.temp_max)} °C</td>
      <td class="muted">${f1(r.hum_min)} – ${f1(r.hum_max)} %</td></tr>`).join("");
@@ -509,12 +515,25 @@ function initRadar() {
   }
   function reveal(key) {
     const rec = layers.get(key);
-    if (!rec) return;
-    if (!rec.loaded && visible !== key) return;
+    if (!rec || !rec.loaded) return;
     for (const [k, r] of layers) if (k !== key) r.layer.setOpacity(0);
     rec.layer.setOpacity(0.65);
     visible = key;
-    for (const k of [...layers.keys()]) if (!current.has(k)) removeLayer(k);
+    for (const k of [...layers.keys()]) if (k !== key) removeLayer(k);
+  }
+  function ensureLayer(f) {
+    let rec = layers.get(f.path);
+    if (!rec) {
+      const layer = L.tileLayer(`${host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, { tileSize: 256, opacity: 0, maxNativeZoom: 7, maxZoom: 7, zIndex: 10 });
+      rec = { layer, loaded: false };
+      layer.on("load", () => {
+        rec.loaded = true;
+        if (wanted === f.path) reveal(f.path);
+      });
+      layer.addTo(map);
+      layers.set(f.path, rec);
+    }
+    return rec;
   }
   function select(i) {
     if (!frames.length) return;
@@ -523,17 +542,8 @@ function initRadar() {
     wanted = f.path;
     slider.value = idx;
     timeEl.textContent = fmtRadar(f.time);
-    reveal(wanted);
-  }
-  function makeLayer(f) {
-    const layer = L.tileLayer(`${host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, { tileSize: 256, opacity: 0, maxNativeZoom: 7, maxZoom: 7, zIndex: 10 });
-    const rec = { layer, loaded: false };
-    layer.on("load", () => {
-      rec.loaded = true;
-      if (wanted === f.path) reveal(f.path);
-    });
-    layer.addTo(map);
-    return rec;
+    const rec = ensureLayer(f);
+    if (rec.loaded) reveal(f.path);
   }
   function setPlaying(p) { playing = p; btn.textContent = p ? "❚❚" : "▶"; }
   btn.onclick = () => setPlaying(!playing);
@@ -551,8 +561,7 @@ function initRadar() {
       }
       frames = j.radar.past;
       current = new Set(frames.map((f) => f.path));
-      for (const f of frames) if (!layers.has(f.path)) layers.set(f.path, makeLayer(f));
-      for (const k of [...layers.keys()]) if (!current.has(k) && k !== visible) removeLayer(k);
+      for (const k of [...layers.keys()]) if (!current.has(k)) removeLayer(k);
       slider.max = frames.length - 1;
       if (!wasPlaying && prevTime !== null) {
         let target = frames.length - 1, bd = Infinity;
@@ -564,7 +573,7 @@ function initRadar() {
     }).catch(() => { if (!layers.size) timeEl.textContent = "Radar unavailable"; })
       .finally(() => { loading = false; });
   }
-  if (!timer) timer = setInterval(() => { if (playing && frames.length) select((idx + 1) % frames.length); }, 700);
+  if (!timer) timer = setInterval(() => { if (!document.hidden && playing && frames.length) select((idx + 1) % frames.length); }, 700);
   load();
   setInterval(load, 300000);
 }
@@ -599,7 +608,10 @@ function updateLiveDot() {
 }
 
 function startPollFallback() {
-  if (!pollTimer) pollTimer = setInterval(fetchSummary, 30000);
+  if (!pollTimer) {
+    fetchSummary();
+    pollTimer = setInterval(fetchSummary, 30000);
+  }
 }
 
 function connectWS() {
@@ -622,7 +634,7 @@ function connectWS() {
     try { d = JSON.parse(ev.data); } catch { return; }
     if (d.type === "snapshot" || d.type === "live") {
       renderSummary(d);
-      if (Date.now() - historyFetchedAt >= 60000) fetchHistory();
+      if (Date.now() - historyFetchedAt >= (HISTORY_REFRESH_MS[range] || 300000)) fetchHistory();
     }
   };
   ws.onerror = () => {
@@ -670,11 +682,12 @@ async function boot() {
     $("indoor-wrap").style.display = "";
   }
   setupRangeButtons();
-  fetchSummary();
   fetchHistory();
   initRadar();
   connectWS();
-  setInterval(fetchHistory, 300000);
+  setInterval(() => {
+    if (Date.now() - historyFetchedAt >= (HISTORY_REFRESH_MS[range] || 300000)) fetchHistory();
+  }, 30000);
   setInterval(updateLiveDot, 1000);
 }
 

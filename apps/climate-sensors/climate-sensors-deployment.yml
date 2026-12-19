@@ -33,50 +33,13 @@ spec:
                     operator: In
                     values:
                       - bazzite
-      initContainers:
-        # Pinned bleak installed into an emptyDir at pod start (no custom image to build).
-        - name: install-deps
-          image: python:3.15-alpine
-          command:
-            - python3
-            - -m
-            - pip
-            - install
-            - --disable-pip-version-check
-            - --no-input
-            - --no-cache-dir
-            - --target
-            - /deps
-            - bleak==3.1.0
-          env:
-            - name: PYTHONDONTWRITEBYTECODE
-              value: "1"
-          volumeMounts:
-            - name: deps
-              mountPath: /deps
-            - name: tmp
-              mountPath: /tmp
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-          resources:
-            requests:
-              cpu: 50m
-              memory: 128Mi
-            limits:
-              memory: 384Mi
       containers:
         - name: climate-sensors
-          image: python:3.15-alpine
+          image: ghcr.io/laurensbosscher/climate-sensors:2026.12.19
           command: ["python3", "/app/climate_sensors.py"]
           env:
             - name: TZ
               value: Europe/Zurich
-            - name: PYTHONPATH
-              value: /deps
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
             - name: OUTBOX_DB
@@ -94,15 +57,14 @@ spec:
               value: "60"
             - name: RTL_UDP_PORT
               value: "1514"
+            - name: STATION_ID
+              value: "3948"
             # Only listed MACs are recorded and shown. Bed Room sensor removed (no signal).
             - name: SENSOR_NAMES
               value: "E7:2E:00:81:24:34=Living Room"
           volumeMounts:
             - name: script
               mountPath: /app
-              readOnly: true
-            - name: deps
-              mountPath: /deps
               readOnly: true
             - name: data
               mountPath: /data
@@ -127,14 +89,20 @@ spec:
               memory: 256Mi
           livenessProbe:
             exec:
-              command: ["test", "-f", "/data/outbox.db"]
-            initialDelaySeconds: 20
+              command:
+                - sh
+                - -c
+                - 'now=$(date +%s); for f in /data/heartbeat-main /data/heartbeat-sender /data/heartbeat-udp; do [ -f "$f" ] || exit 1; [ $((now - $(stat -c %Y "$f"))) -lt 180 ] || exit 1; done'
+            initialDelaySeconds: 30
             periodSeconds: 60
             timeoutSeconds: 5
           readinessProbe:
             exec:
-              command: ["test", "-f", "/data/outbox.db"]
-            initialDelaySeconds: 5
+              command:
+                - sh
+                - -c
+                - 'now=$(date +%s); for f in /data/heartbeat-main /data/heartbeat-sender /data/heartbeat-udp; do [ -f "$f" ] || exit 1; [ $((now - $(stat -c %Y "$f"))) -lt 180 ] || exit 1; done'
+            initialDelaySeconds: 10
             periodSeconds: 30
             timeoutSeconds: 5
         # RTL-SDR (868.3 MHz FSK) -> Vevor-7in1 decoder -> syslog UDP to the app on loopback.
@@ -178,9 +146,6 @@ spec:
         - name: script
           configMap:
             name: climate-sensors-script
-        - name: deps
-          emptyDir:
-            sizeLimit: 128Mi
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
