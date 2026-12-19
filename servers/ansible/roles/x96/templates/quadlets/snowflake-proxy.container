@@ -2,7 +2,7 @@
 # Outbound only; not an exit. Host network so ICE/NAT traversal sees the real interface.
 # UserNS=auto puts it at UID >= 2^31-1, which nftables keeps off private ranges.
 [Container]
-Image=docker.io/thetorproject/snowflake-proxy:v2.15.4
+Image=docker.io/thetorproject/snowflake-proxy:v2.15.5
 Network=host
 # Metrics stay on loopback; snowflake-stats.socket serves them to the LAN as JSON.
 # Traffic counters only update at each summary, hence 10m rather than the 1h default.
