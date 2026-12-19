@@ -94,9 +94,9 @@ spec:
             - name: RTL_UDP_PORT
               value: "1514"
             - name: LOCATION_LAT
-              value: "47.3769"
+              value: "47.3983"
             - name: LOCATION_LON
-              value: "8.5417"
+              value: "8.4478"
             # Assignment from RSSI on 2026-12-13: strongest-signal sensor is the Living Room.
             # Swap these names if the rooms are the other way round.
             - name: SENSOR_NAMES

@@ -31,8 +31,8 @@ data:
     # 0 = keep everything.
     RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "90"))
     RTL_UDP_PORT = int(os.environ.get("RTL_UDP_PORT", "1514"))
-    LOCATION_LAT = float(os.environ.get("LOCATION_LAT", "47.3769"))
-    LOCATION_LON = float(os.environ.get("LOCATION_LON", "8.5417"))
+    LOCATION_LAT = float(os.environ.get("LOCATION_LAT", "47.3983"))
+    LOCATION_LON = float(os.environ.get("LOCATION_LON", "8.4478"))
     # "MAC=Name,MAC=Name". Names are per-MAC so the mapping survives sensor swaps.
     NAMES = {
         k.strip().upper(): v.strip()
