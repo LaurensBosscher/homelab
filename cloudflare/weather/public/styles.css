@@ -48,6 +48,9 @@ table.extrema th:first-child,table.extrema td:first-child{position:sticky;left:0
 table.extrema td{white-space:nowrap}
 table.extrema .cell-main{font-variant-numeric:tabular-nums}
 table.extrema .cell-time{color:var(--muted);font-size:.72rem;margin-top:.1rem}
+@media (max-width:800px){
+  table.extrema th,table.extrema td{padding-left:.35rem;padding-right:.35rem}
+}
 @media (max-width:600px){
   table.extrema{min-width:560px;font-size:.8rem}
   th,td{padding:.4rem .35rem}
