@@ -200,9 +200,23 @@ spec:
           projected:
             sources:
               - configMap:
-                  name: climate-sensors-backgrounds-a
+                  name: climate-sensors-backgrounds-1
               - configMap:
-                  name: climate-sensors-backgrounds-b
+                  name: climate-sensors-backgrounds-2
+              - configMap:
+                  name: climate-sensors-backgrounds-3
+              - configMap:
+                  name: climate-sensors-backgrounds-4
+              - configMap:
+                  name: climate-sensors-backgrounds-5
+              - configMap:
+                  name: climate-sensors-backgrounds-6
+              - configMap:
+                  name: climate-sensors-backgrounds-7
+              - configMap:
+                  name: climate-sensors-backgrounds-8
+              - configMap:
+                  name: climate-sensors-backgrounds-9
         - name: deps
           emptyDir:
             sizeLimit: 128Mi
