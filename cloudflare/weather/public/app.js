@@ -22,7 +22,8 @@ const EXTREMA_ROWS = [
   { key: "humidity_pct", label: "Humidity", digits: 0, unit: "%" },
   { key: "wind_avg_km_h", label: "Wind speed (avg)", digits: 1, unit: "km/h" },
   { key: "wind_gust_km_h", label: "Wind gust (max)", digits: 1, unit: "km/h", maxOnly: true },
-  { key: "light_lux", label: "Light", digits: 0, unit: "lx" },
+  { key: "rain_rate_mm_h", label: "Rain rate", digits: 1, unit: "mm/h" },
+  { key: "light_lux", label: "Light", digits: 0, unit: "lx", maxOnly: true },
   { key: "uv_index", label: "UV index", digits: 0, unit: "" },
   { key: "dew_point_C", label: "Dew point", digits: 1, unit: "°C" },
 ];
@@ -54,6 +55,46 @@ function fmtExtremeValue(v, row) {
   if (row.key === "humidity_pct") return Math.round(v).toString();
   if (row.key === "uv_index") return Number(v).toFixed(0);
   return Number(v).toFixed(row.digits);
+}
+
+function weatherIcon(code) {
+  const c = Number(code);
+  if (!Number.isFinite(c)) return "•";
+  const day = c >= 100 ? c - 100 : c;
+  if ([1].includes(day)) return "☀️";
+  if ([2].includes(day)) return "🌤️";
+  if ([3].includes(day)) return "⛅";
+  if ([4].includes(day)) return "🌥️";
+  if ([5, 35].includes(day)) return "☁️";
+  if ([6, 9, 14, 17].includes(day)) return "🌧️";
+  if ([7, 10, 15, 18, 21].includes(day)) return "🌨️";
+  if ([8, 11, 16, 19, 22].includes(day)) return "❄️";
+  if ([12, 13, 23, 24, 25].includes(day)) return "⛈️";
+  if ([26].includes(day)) return "💨";
+  if ([27, 28, 29, 30, 31, 32, 33, 34].includes(day)) return "🌫️";
+  return "☁️";
+}
+
+function renderForecast(f) {
+  const el = $("forecast");
+  if (!el) return;
+  const days = f && Array.isArray(f.days) ? f.days : [];
+  if (!days.length) {
+    el.innerHTML = '<div class="muted">Forecast unavailable</div>';
+    return;
+  }
+  const todayKey = zurichDateKey(srvNow);
+  el.innerHTML = days.map((d) => {
+    const date = String(d.date || "");
+    const label = date === todayKey
+      ? "Today"
+      : new Date(date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", timeZone: "Europe/Zurich" });
+    const dd = date.length >= 10 ? `${date.slice(8, 10)}.${date.slice(5, 7)}` : "";
+    const max = d.temp_max == null ? "–" : Math.round(d.temp_max) + "°";
+    const min = d.temp_min == null ? "–" : Math.round(d.temp_min) + "°";
+    const rain = d.precipitation == null ? "–" : f1(d.precipitation) + " mm";
+    return `<div class="fc-day"><div class="fc-name">${esc(label)}</div><div class="fc-date muted">${esc(dd)}</div><div class="fc-icon" aria-hidden="true">${weatherIcon(d.icon)}</div><div class="fc-temp"><b>${max}</b> <span class="muted">${min}</span></div><div class="fc-rain">${rain}</div></div>`;
+  }).join("");
 }
 
 function zurichDateKey(ts) {
@@ -180,12 +221,16 @@ function renderSummary(d) {
   const o = d.outdoor;
   const times = (d.indoor || []).map((r) => r.ts);
   if (o) times.push(o.ts);
+  latestDataTs = o && o.ts != null ? o.ts : (times.length ? Math.max(...times) : null);
+  lastRenderLocal = Date.now();
   $("updated").textContent = times.length ? "Updated " + fmtAgo(Math.max(...times)) : "";
   $("outdoor").style.display = o ? "" : "none";
   $("outdoor-empty").style.display = o ? "none" : "";
   if (o) {
+    const dayRange = "Today " + f1(o.day.tmin) + " – " + f1(o.day.tmax) + " °C";
     $("o-temp").textContent = f1(o.temp_C) + " °C";
-    $("o-range").textContent = "Today " + f1(o.day.tmin) + " – " + f1(o.day.tmax) + " °C";
+    if ($("scene-temp")) $("scene-temp").textContent = f1(o.temp_C) + " °C";
+    if ($("scene-range")) $("scene-range").textContent = dayRange;
     $("o-feels").textContent = f1(o.feels_like_C) + " °C";
     $("o-feels-sub").textContent = o.feels_like_kind || "";
     $("o-windchill").textContent = o.wind_chill_C == null ? "n/a" : f1(o.wind_chill_C) + " °C";
@@ -196,9 +241,8 @@ function renderSummary(d) {
     $("o-dew-sub").textContent = "";
     $("o-id").textContent = "· ID " + o.id;
     $("o-hum").textContent = (o.humidity == null ? "–" : o.humidity) + " %";
-    $("o-hum-day").textContent = "today " + (o.day.hmin ?? "–") + " – " + (o.day.hmax ?? "–") + " %";
     $("o-wind").textContent = f1(o.wind_avg_km_h) + " km/h";
-    $("o-gust").textContent = "gust " + f1(o.wind_gust_km_h) + " · today max " + f1(o.day.gust_max);
+    $("o-gust").textContent = "gust " + f1(o.wind_gust_km_h);
     $("o-dir").textContent = o.wind_dir_deg == null ? "–" : Math.round(o.wind_dir_deg) + "° " + COMPASS[Math.round((o.wind_dir_deg % 360) / 22.5) % 16];
     const rn = o.rain || {};
     $("o-rain").textContent = f1(o.day.rain_mm) + " mm";
@@ -231,7 +275,9 @@ function renderSummary(d) {
     $("a-rad").textContent = a.radiation_w_m2 == null ? "–" : Math.round(a.radiation_w_m2) + " W/m²";
   }
   renderExtrema(d.extrema);
+  renderForecast(d.forecast);
   renderIndoor(d.indoor || []);
+  updateLiveDot();
 }
 
 function renderIndoor(rows) {
@@ -497,8 +543,23 @@ function fetchHistory() {
 }
 
 let ws = null;
+let wsOpen = false;
 let wsRetry = 0;
 let pollTimer = null;
+let latestDataTs = null;
+let lastRenderLocal = 0;
+
+function updateLiveDot() {
+  const dot = $("live-dot");
+  if (!dot) return;
+  const age = latestDataTs == null ? Infinity : Math.max(0, (srvNow - latestDataTs) + (Date.now() - lastRenderLocal) / 1000);
+  const live = wsOpen && age <= 60;
+  dot.classList.toggle("live", live);
+  dot.classList.toggle("down", !live);
+  if (live) dot.title = "Live · last update " + Math.round(age) + " s ago";
+  else if (!wsOpen) dot.title = "Offline · WebSocket disconnected";
+  else dot.title = latestDataTs == null ? "Offline · no update received" : "Offline · no update for " + Math.round(age) + " s";
+}
 
 function startPollFallback() {
   if (!pollTimer) pollTimer = setInterval(fetchSummary, 30000);
@@ -514,8 +575,10 @@ function connectWS() {
     return;
   }
   ws.onopen = () => {
+    wsOpen = true;
     wsRetry = 0;
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    updateLiveDot();
   };
   ws.onmessage = (ev) => {
     let d;
@@ -529,6 +592,8 @@ function connectWS() {
     try { ws.close(); } catch { /* ignore */ }
   };
   ws.onclose = () => {
+    wsOpen = false;
+    updateLiveDot();
     startPollFallback();
     const delay = Math.min(30000, 1000 * Math.pow(2, wsRetry++));
     setTimeout(connectWS, delay);
@@ -561,6 +626,7 @@ async function boot() {
     $("scene").style.display = "block";
     $("indoor-wrap").style.display = "none";
     $("indoor-foot").textContent = "";
+    if ($("o-hero")) $("o-hero").style.display = "none";
   } else {
     document.title = "Climate";
     $("page-title").textContent = "Climate";
@@ -572,6 +638,7 @@ async function boot() {
   initRadar();
   connectWS();
   setInterval(fetchHistory, 300000);
+  setInterval(updateLiveDot, 1000);
 }
 
 boot();

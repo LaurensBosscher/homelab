@@ -8,23 +8,25 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 </head>
 <body>
-<header><h1 id="page-title">Weather</h1><span id="updated" class="muted"></span></header>
+<header><h1><span id="live-dot" class="live-dot down" title="Live link status" aria-label="Live link status"></span><span id="page-title">Weather</span></h1><span id="updated" class="muted"></span></header>
 <main>
-  <div id="scene" class="scene" aria-label="Zurich weather scene"><div class="scene-meta"><span id="scene-cond"></span></div></div>
+  <div id="scene" class="scene" aria-label="Zurich weather scene">
+    <div class="scene-hero"><div id="scene-temp" class="scene-temp">–</div><div id="scene-range" class="scene-sub"></div></div>
+    <div class="scene-meta"><span id="scene-cond"></span></div>
+  </div>
 
   <h2 id="outdoor-heading">Outdoors · Vevor 7-in-1 <span id="o-id" class="muted" style="font-weight:400"></span></h2>
   <div id="outdoor-empty" class="muted">No outdoor readings yet.</div>
   <div id="outdoor" style="display:none">
-    <div class="hero">
+    <div class="hero" id="o-hero">
       <div class="temp" id="o-temp">–</div>
-      <div><div id="o-range" class="muted"></div></div>
     </div>
     <div class="tiles">
       <div class="tile"><div class="k">Feels like</div><div class="v" id="o-feels">–</div><div class="s" id="o-feels-sub"></div></div>
       <div class="tile"><div class="k">Wind chill</div><div class="v" id="o-windchill">–</div><div class="s" id="o-windchill-sub"></div></div>
       <div class="tile"><div class="k">Heat index</div><div class="v" id="o-heat">–</div><div class="s" id="o-heat-sub"></div></div>
       <div class="tile"><div class="k">Dew point</div><div class="v" id="o-dew">–</div><div class="s" id="o-dew-sub"></div></div>
-      <div class="tile"><div class="k">Humidity</div><div class="v" id="o-hum">–</div><div class="s" id="o-hum-day"></div></div>
+      <div class="tile"><div class="k">Humidity</div><div class="v" id="o-hum">–</div><div class="s"></div></div>
       <div class="tile"><div class="k">Wind</div><div class="v" id="o-wind">–</div><div class="s" id="o-gust"></div></div>
       <div class="tile"><div class="k">Wind direction</div><div class="v" id="o-dir">–</div><div class="s">avg last 20 s</div></div>
       <div class="tile"><div class="k">Rain today</div><div class="v" id="o-rain">–</div><div class="s" id="o-rain-hour"></div></div>
@@ -60,6 +62,9 @@
     <div><div class="k">UV forecast</div><div class="v" id="a-uv">–</div></div>
     <div><div class="k">Radiation forecast</div><div class="v" id="a-rad">–</div></div>
   </div>
+
+  <h2>Forecast <span class="muted" style="font-weight:400">Source: MeteoSwiss</span></h2>
+  <div class="forecast" id="forecast"><div class="muted">Forecast loading…</div></div>
 
   <h2>Radar</h2>
   <div class="card">

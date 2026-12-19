@@ -31,6 +31,7 @@ const EXTREMA_METRICS = [
   "humidity_pct",
   "wind_avg_km_h",
   "wind_gust_km_h",
+  "rain_rate_mm_h",
   "light_lux",
   "uv_index",
   "dew_point_C",
@@ -70,6 +71,8 @@ function newState() {
     indoor: {},
     astro: null,
     astroFailedTs: 0,
+    forecast: null,
+    forecastFailedTs: 0,
   };
 }
 
@@ -111,12 +114,13 @@ function pruneState(state, now) {
   }
 }
 
-function applyExtrema(state, data, ts, starts) {
+function applyExtrema(state, data, ts, starts, rainRate) {
   const values = {
     temp_C: data.temp_C,
     humidity_pct: data.humidity,
     wind_avg_km_h: data.wind_avg_km_h,
     wind_gust_km_h: data.wind_gust_km_h,
+    rain_rate_mm_h: rainRate,
     light_lux: data.light_lux,
     uv_index: data.uvi,
     dew_point_C: data.dew_point_C ?? dewPoint(data.temp_C, data.humidity),
@@ -128,7 +132,7 @@ function applyExtrema(state, data, ts, starts) {
     for (const p of PERIODS) {
       if (ts < starts[p].start) continue;
       const store = (state.periods[p].values[metric] ||= {});
-      if (metric !== "wind_gust_km_h") {
+      if (metric !== "wind_gust_km_h" && metric !== "light_lux") {
         if (!store.min || num < store.min[0]) store.min = [num, ts];
       }
       if (!store.max || num > store.max[0]) store.max = [num, ts];
@@ -223,7 +227,12 @@ function applyOutdoorEvent(state, event, starts, now, solarMinLux, liveTs) {
       day.gust_max = day.gust_max == null ? d.wind_gust_km_h : Math.max(day.gust_max, d.wind_gust_km_h);
     }
   }
-  applyExtrema(state, d, ts, starts);
+  let rate10 = Number(d.rain_delta) > 0 ? Number(d.rain_delta) : 0;
+  for (const [t, delta] of out.rainTips) {
+    if (t <= ts && t >= ts - 600) rate10 += delta;
+  }
+  const rainRate = round((rate10 * 3600) / 600, 2);
+  applyExtrema(state, d, ts, starts, rainRate);
   if (d.rain_delta > 0) out.rainTips.push([ts, d.rain_delta]);
   out.packetTimes.push(ts);
   if (d.wind_dir_deg != null) {
@@ -456,6 +465,43 @@ export class RoomDO {
     }
   }
 
+  async ensureForecast(state, now) {
+    if (state.forecast && now - state.forecast.updated_ts < ASTRO_REFRESH_S) return false;
+    if (state.forecastFailedTs && now - state.forecastFailedTs < 300) return false;
+    const plz = String(this.env.FORECAST_PLZ || "895200");
+    const url = `https://app-prod-ws.meteoswiss-app.ch/v2/forecast?plz=${encodeURIComponent(plz)}`;
+    try {
+      const resp = await fetch(url, {
+        headers: {
+          accept: "application/json",
+          "user-agent": "android-31 ch.admin.meteoswiss-2160000",
+        },
+      });
+      if (!resp.ok) throw new Error(`meteoswiss ${resp.status}`);
+      const j = await resp.json();
+      const raw = Array.isArray(j.regionForecast)
+        ? j.regionForecast
+        : Array.isArray(j.forecast)
+          ? j.forecast
+          : [];
+      const days = raw.slice(0, 7).map((d) => ({
+        date: d.dayDate,
+        icon: d.iconDayV2 ?? d.iconDay ?? null,
+        temp_max: d.temperatureMax ?? null,
+        temp_min: d.temperatureMin ?? null,
+        precipitation: d.precipitation ?? null,
+      }));
+      if (!days.length) throw new Error("meteoswiss empty forecast");
+      state.forecast = { source: "MeteoSwiss", days, updated_ts: now };
+      state.forecastFailedTs = 0;
+      return true;
+    } catch (err) {
+      console.error("forecast fetch failed", String(err));
+      state.forecastFailedTs = now;
+      return false;
+    }
+  }
+
   buildSnapshot(state, now) {
     const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
     ensurePeriods(state, now);
@@ -537,6 +583,7 @@ export class RoomDO {
       outdoor,
       indoor: this.isPublic ? [] : buildIndoorRows(state, now),
       astronomy: state.astro,
+      forecast: state.forecast,
       extrema: buildExtrema(state, now),
     };
   }
@@ -649,6 +696,8 @@ export class RoomDO {
     let changed = false;
     const astroChanged = await this.ensureAstronomy(state, now);
     if (astroChanged) changed = true;
+    const forecastChanged = await this.ensureForecast(state, now);
+    if (forecastChanged) changed = true;
 
     let maxSeq = state.bucketCursor || 0;
     let processed = 0;
@@ -807,7 +856,9 @@ export class RoomDO {
         return new Response("Expected WebSocket upgrade", { status: 426 });
       }
       const state = this.loadState() || newState();
-      if (await this.ensureAstronomy(state, now)) this.saveState(state);
+      let astroDirty = await this.ensureAstronomy(state, now);
+      if (await this.ensureForecast(state, now)) astroDirty = true;
+      if (astroDirty) this.saveState(state);
       const snapshot = this.buildSnapshot(state, now);
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -817,7 +868,9 @@ export class RoomDO {
     }
     if (url.pathname === "/summary") {
       const state = this.loadState() || newState();
-      if (await this.ensureAstronomy(state, now)) this.saveState(state);
+      let dirty = await this.ensureAstronomy(state, now);
+      if (await this.ensureForecast(state, now)) dirty = true;
+      if (dirty) this.saveState(state);
       const snapshot = this.buildSnapshot(state, now);
       this.saveState(state);
       return jsonResponse(snapshot);
