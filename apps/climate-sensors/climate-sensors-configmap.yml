@@ -362,6 +362,7 @@ data:
             method="POST",
             headers={
                 "Content-Type": "application/json",
+                "User-Agent": "bosscher-weather-collector/1.0",
                 "X-Weather-Timestamp": ts,
                 "X-Weather-Signature": signature(INGEST_SECRET, ts, body),
             },
