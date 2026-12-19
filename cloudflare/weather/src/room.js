@@ -973,6 +973,12 @@ export class RoomDO {
       state.lastArchiveDay = null;
       state.archiveVersion = 2;
     }
+    if (!this.isPublic && (state.providerCacheVersion || 0) < 2) {
+      state.astro = null;
+      state.forecast = null;
+      state.warnings = null;
+      state.providerCacheVersion = 2;
+    }
     ensurePeriods(state, now);
     let changed = false;
     if (this.isPublic) {
