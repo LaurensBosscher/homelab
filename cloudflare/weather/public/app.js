@@ -51,7 +51,7 @@ function fmtTime(ts, hours) {
 function fmtExtremeValue(v, row) {
   if (v == null) return "–";
   if (row.key === "light_lux") return Math.round(v).toLocaleString();
-  if (row.key === "humidity_pct") return Math.round(v) + "%";
+  if (row.key === "humidity_pct") return Math.round(v).toString();
   if (row.key === "uv_index") return Number(v).toFixed(0);
   return Number(v).toFixed(row.digits);
 }
@@ -92,13 +92,13 @@ function renderExtrema(ext) {
       const max = store.max;
       let main = "–";
       if (row.maxOnly) {
-        main = max ? fmtExtremeValue(max[0], row) : "–";
+        main = max ? `${fmtExtremeValue(max[0], row)} ${row.unit}`.trim() : "–";
       } else if (min && max) {
-        main = `${fmtExtremeValue(min[0], row)} – ${fmtExtremeValue(max[0], row)}`;
+        main = `${fmtExtremeValue(min[0], row)} – ${fmtExtremeValue(max[0], row)} ${row.unit}`.trim();
       } else if (min) {
-        main = fmtExtremeValue(min[0], row);
+        main = `${fmtExtremeValue(min[0], row)} ${row.unit}`.trim();
       } else if (max) {
-        main = fmtExtremeValue(max[0], row);
+        main = `${fmtExtremeValue(max[0], row)} ${row.unit}`.trim();
       }
       const bits = [];
       if (min) bits.push(`min ${fmtExtremeValue(min[0], row)} @ ${fmtExtremeTime(min[1])}`);

@@ -144,7 +144,7 @@ function ensureBattery(state, now, solarMinLux) {
   }
   const day = localDayKey(now);
   const existing = state.outdoor.battery;
-  if (existing && existing.day === day) return;
+  if (existing && existing.day === day && existing.solar_samples === (state.solarSamplesTotal || 0)) return;
   const elapsedS = Math.max(now - liveTs, 60);
   const solarS = Math.min(elapsedS, (state.solarSamplesTotal || 0) * PACKET_INTERVAL_S);
   const solarFraction = solarS / elapsedS;
@@ -165,6 +165,7 @@ function ensureBattery(state, now, solarMinLux) {
     total_low_days: Math.round(BATTERY_ONLY_DAYS[0] / (1 - futureSolar)),
     total_high_days: Math.round(BATTERY_ONLY_DAYS[1] / (1 - futureSolar)),
     solar_min_lux: solarMinLux,
+    solar_samples: state.solarSamplesTotal || 0,
   };
 }
 
@@ -363,8 +364,8 @@ export class RoomDO {
       const sql = `SELECT COALESCE(MAX(seq), 0) AS max_seq,
                           MIN(observed_at) AS min_obs,
                           SUM(CASE WHEN source = 'outdoor'
-                                    AND observed_at >= ?1
-                                    AND CAST(json_extract(payload, '$.light_lux') AS REAL) >= ?2
+                                    AND observed_at >= ?
+                                    AND CAST(json_extract(payload, '$.light_lux') AS REAL) >= ?
                                    THEN 1 ELSE 0 END) AS solar
                    FROM events ${where}`;
       const row = await this.env.DB.prepare(sql).bind(liveTs ?? 0, solarMin).first();
@@ -732,7 +733,7 @@ export class RoomDO {
     const res = HIST_RES[hours];
     const cacheKey = `hist:${hours}`;
     const cached = this.getKv(cacheKey);
-    if (cached && cached.version === state.historyVersion && cached.payload) {
+    if (cached && cached.version === state.historyVersion && cached.payload && now - (cached.ts || 0) < 300) {
       return cached.payload;
     }
     const since = now - hours * 3600;
@@ -793,7 +794,7 @@ export class RoomDO {
       outdoor,
       indoor: this.isPublic ? {} : indoor,
     };
-    this.putKv(cacheKey, { version: state.historyVersion, payload });
+    this.putKv(cacheKey, { version: state.historyVersion, ts: now, payload });
     return payload;
   }
 
