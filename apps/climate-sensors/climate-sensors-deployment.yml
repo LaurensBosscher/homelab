@@ -94,9 +94,15 @@ spec:
             - name: RTL_UDP_PORT
               value: "1514"
             - name: LOCATION_LAT
-              value: "47.3983"
+              valueFrom:
+                secretKeyRef:
+                  name: climate-sensors-location
+                  key: LOCATION_LAT
             - name: LOCATION_LON
-              value: "8.4478"
+              valueFrom:
+                secretKeyRef:
+                  name: climate-sensors-location
+                  key: LOCATION_LON
             - name: STATION_LIVE_TS
               value: "2026-12-18T18:21:00+01:00"
             # Only listed MACs are recorded and shown. Bed Room sensor removed (no signal).

@@ -33,13 +33,15 @@ data:
     # 0 = keep everything.
     RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "90"))
     RTL_UDP_PORT = int(os.environ.get("RTL_UDP_PORT", "1514"))
-    LOCATION_LAT = float(os.environ.get("LOCATION_LAT", "47.3983"))
-    LOCATION_LON = float(os.environ.get("LOCATION_LON", "8.4478"))
     # weather.bosscher.ch is public: no indoor data, and the map points at the
     # Schlieren town centre instead of the station's exact position.
     PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "weather.bosscher.ch")
     PUBLIC_LOCATION_LAT = float(os.environ.get("PUBLIC_LOCATION_LAT", "47.3983"))
     PUBLIC_LOCATION_LON = float(os.environ.get("PUBLIC_LOCATION_LON", "8.4478"))
+    # Exact station coordinates come from the climate-sensors-location SealedSecret.
+    # Fall back to the town centre so no exact position is stored in git.
+    LOCATION_LAT = float(os.environ.get("LOCATION_LAT", str(PUBLIC_LOCATION_LAT)))
+    LOCATION_LON = float(os.environ.get("LOCATION_LON", str(PUBLIC_LOCATION_LON)))
     SOLAR_MIN_LUX = int(os.environ.get("SOLAR_MIN_LUX", "1000"))
     # Battery-only calendar life for 3x AA alkalines (~2000-2500 mAh); solar time extends it.
     BATTERY_ONLY_DAYS = (270, 360)
