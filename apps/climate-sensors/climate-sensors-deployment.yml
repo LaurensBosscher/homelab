@@ -97,6 +97,8 @@ spec:
               value: "47.3983"
             - name: LOCATION_LON
               value: "8.4478"
+            - name: STATION_LIVE_TS
+              value: "2026-12-18T18:21:00+01:00"
             # Only listed MACs are recorded and shown. Bed Room sensor removed (no signal).
             - name: SENSOR_NAMES
               value: "E7:2E:00:81:24:34=Living Room"
@@ -155,6 +157,8 @@ spec:
             - 1024k
             - -R
             - "263"
+            - -M
+            - level
             - -F
             - syslog:127.0.0.1:1514
           env:

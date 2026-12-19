@@ -19,6 +19,8 @@ data:
     import sqlite3
     import threading
     import time
+    import urllib.request
+    from datetime import datetime
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import parse_qs, urlparse
 
@@ -34,8 +36,19 @@ data:
     LOCATION_LAT = float(os.environ.get("LOCATION_LAT", "47.3983"))
     LOCATION_LON = float(os.environ.get("LOCATION_LON", "8.4478"))
     SOLAR_MIN_LUX = int(os.environ.get("SOLAR_MIN_LUX", "1000"))
-    # Estimate: 3x AA alkaline (~2000-2500 mAh) with winter-limited solar assist.
-    BATTERY_LIFE_MONTHS = (12, 18)
+    # Battery-only calendar life for 3x AA alkalines (~2000-2500 mAh); solar time extends it.
+    BATTERY_ONLY_DAYS = (270, 360)
+    PACKET_INTERVAL_S = 20
+    RAIN_EVENT_GAP_S = 3600
+    # Local time the station was first powered; empty = earliest outdoor row in the DB.
+    STATION_LIVE_TS = os.environ.get("STATION_LIVE_TS", "")
+    ASTRO_URL = (
+        "https://api.open-meteo.com/v1/forecast"
+        f"?latitude={LOCATION_LAT}&longitude={LOCATION_LON}"
+        "&current=uv_index,shortwave_radiation"
+        "&daily=sunrise,sunset,daylight_duration,uv_index_max"
+        "&timezone=Europe%2FZurich&forecast_days=1"
+    )
     # "MAC=Name,MAC=Name". Names are per-MAC so the mapping survives sensor swaps.
     NAMES = {
         k.strip().upper(): v.strip()
@@ -51,6 +64,8 @@ data:
     latest: dict[str, dict] = {}
     lock = threading.Lock()
     outdoor_rain_last: float | None = None
+    astro_cache: dict | None = None
+    astro_lock = threading.Lock()
 
 
     def parse_mibeacon(data: bytes) -> dict | None:
@@ -140,10 +155,30 @@ data:
                     rain_delta REAL,
                     uvi REAL,
                     lux INTEGER,
-                    battery_ok INTEGER
+                    battery_ok INTEGER,
+                    rssi REAL,
+                    snr REAL
                 )"""
             )
             conn.execute("CREATE INDEX IF NOT EXISTS outdoor_ts ON outdoor (ts)")
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(outdoor)")}
+            for col in ("rssi", "snr"):
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE outdoor ADD COLUMN {col} REAL")
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS battery_estimate (
+                    day TEXT PRIMARY KEY,
+                    ts INTEGER NOT NULL,
+                    elapsed_days REAL,
+                    solar_hours REAL,
+                    solar_fraction REAL,
+                    battery_days_used REAL,
+                    remaining_low_days INTEGER,
+                    remaining_high_days INTEGER,
+                    total_low_days INTEGER,
+                    total_high_days INTEGER
+                )"""
+            )
         row = conn.execute("SELECT rain_mm FROM outdoor ORDER BY ts DESC LIMIT 1").fetchone()
         if row is not None and row["rain_mm"] is not None:
             outdoor_rain_last = row["rain_mm"]
@@ -218,15 +253,17 @@ data:
                 "uvi": msg.get("uvi"),
                 "lux": msg.get("light_lux"),
                 "battery_ok": msg.get("battery_ok"),
+                "rssi": msg.get("rssi"),
+                "snr": msg.get("snr"),
             }
             try:
                 conn = db_connect()
                 with conn:
                     conn.execute(
                         """INSERT INTO outdoor (ts, id, temp, humidity, wind_avg, wind_gust, wind_dir,
-                                                rain_mm, rain_delta, uvi, lux, battery_ok)
+                                                rain_mm, rain_delta, uvi, lux, battery_ok, rssi, snr)
                            VALUES (:ts, :id, :temp, :humidity, :wind_avg, :wind_gust, :wind_dir,
-                                   :rain_mm, :rain_delta, :uvi, :lux, :battery_ok)""",
+                                   :rain_mm, :rain_delta, :uvi, :lux, :battery_ok, :rssi, :snr)""",
                         row,
                     )
                 conn.close()
@@ -274,6 +311,128 @@ data:
         return t, "air temperature"
 
 
+    def rain_stats(conn: sqlite3.Connection, now: int) -> dict:
+        rate_window = 600
+        sum_10m = conn.execute(
+            "SELECT COALESCE(SUM(rain_delta), 0) FROM outdoor WHERE ts >= ?", (now - rate_window,)
+        ).fetchone()[0]
+        sum_24h = conn.execute(
+            "SELECT COALESCE(SUM(rain_delta), 0) FROM outdoor WHERE ts >= ?", (now - 86400,)
+        ).fetchone()[0]
+        tips = conn.execute(
+            "SELECT ts, rain_delta FROM outdoor WHERE rain_delta > 0 ORDER BY ts DESC"
+        ).fetchall()
+        event_mm = 0.0
+        event_start = event_end = None
+        prev_ts = None
+        for r in tips:
+            if prev_ts is not None and prev_ts - r["ts"] > RAIN_EVENT_GAP_S:
+                break
+            event_mm += r["rain_delta"] or 0
+            prev_ts = r["ts"]
+            event_start = r["ts"]
+            if event_end is None:
+                event_end = r["ts"]
+        return {
+            "rate_mm_h": round(sum_10m * 3600.0 / rate_window, 2),
+            "last_24h_mm": round(sum_24h, 2),
+            "last_event_mm": round(event_mm, 2),
+            "last_event_start_ts": event_start,
+            "last_event_end_ts": event_end,
+        }
+
+
+    def station_live_ts(conn: sqlite3.Connection) -> int | None:
+        if STATION_LIVE_TS:
+            try:
+                return int(datetime.fromisoformat(STATION_LIVE_TS).timestamp())
+            except ValueError:
+                pass
+        row = conn.execute("SELECT MIN(ts) FROM outdoor").fetchone()
+        return row[0] if row else None
+
+
+    def battery_estimate(conn: sqlite3.Connection, now: int) -> dict | None:
+        live_ts = station_live_ts(conn)
+        if live_ts is None:
+            return None
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        row = conn.execute("SELECT * FROM battery_estimate WHERE day = ?", (day,)).fetchone()
+        if row is None:
+            elapsed_s = max(now - live_ts, 60)
+            solar_samples = conn.execute(
+                "SELECT COUNT(*) FROM outdoor WHERE ts >= ? AND lux >= ?", (live_ts, SOLAR_MIN_LUX)
+            ).fetchone()[0]
+            solar_s = min(elapsed_s, solar_samples * PACKET_INTERVAL_S)
+            solar_fraction = solar_s / elapsed_s
+            elapsed_days = elapsed_s / 86400
+            battery_days_used = max(0.0, (elapsed_s - solar_s) / 86400)
+            # Project with the observed solar share, capped at the daylight-only maximum.
+            future_solar = min(max(solar_fraction, 0.0), 0.40)
+            rem_low_bat = max(0.0, BATTERY_ONLY_DAYS[0] - battery_days_used)
+            rem_high_bat = max(0.0, BATTERY_ONLY_DAYS[1] - battery_days_used)
+            values = {
+                "day": day,
+                "ts": now,
+                "elapsed_days": round(elapsed_days, 2),
+                "solar_hours": round(solar_s / 3600, 2),
+                "solar_fraction": round(solar_fraction, 4),
+                "battery_days_used": round(battery_days_used, 2),
+                "remaining_low_days": int(rem_low_bat / (1 - future_solar)),
+                "remaining_high_days": int(rem_high_bat / (1 - future_solar)),
+                "total_low_days": int(BATTERY_ONLY_DAYS[0] / (1 - future_solar)),
+                "total_high_days": int(BATTERY_ONLY_DAYS[1] / (1 - future_solar)),
+            }
+            with conn:
+                conn.execute(
+                    """INSERT OR REPLACE INTO battery_estimate
+                       (day, ts, elapsed_days, solar_hours, solar_fraction, battery_days_used,
+                        remaining_low_days, remaining_high_days, total_low_days, total_high_days)
+                       VALUES (:day, :ts, :elapsed_days, :solar_hours, :solar_fraction, :battery_days_used,
+                               :remaining_low_days, :remaining_high_days, :total_low_days, :total_high_days)""",
+                    values,
+                )
+            row = conn.execute("SELECT * FROM battery_estimate WHERE day = ?", (day,)).fetchone()
+        return dict(row)
+
+
+    def fetch_astronomy() -> None:
+        global astro_cache
+        try:
+            with urllib.request.urlopen(ASTRO_URL, timeout=10) as resp:
+                j = json.load(resp)
+            cur = j.get("current") or {}
+            daily = j.get("daily") or {}
+
+            def first(key):
+                vals = daily.get(key) or []
+                return vals[0] if vals else None
+
+            def hhmm(v):
+                return datetime.fromisoformat(v).strftime("%H:%M") if v else None
+
+            daylight = first("daylight_duration")
+            data = {
+                "sunrise": hhmm(first("sunrise")),
+                "sunset": hhmm(first("sunset")),
+                "daylight_min": round(daylight / 60) if daylight is not None else None,
+                "uv_index": cur.get("uv_index"),
+                "uv_index_max": first("uv_index_max"),
+                "radiation_w_m2": cur.get("shortwave_radiation"),
+                "updated_ts": int(time.time()),
+            }
+            with astro_lock:
+                astro_cache = data
+        except Exception as exc:
+            print(f"astronomy fetch failed: {exc}", flush=True)
+
+
+    def astronomy_loop() -> None:
+        while True:
+            fetch_astronomy()
+            time.sleep(1800)
+
+
     def latest_rows() -> list[dict]:
         conn = db_connect()
         since = int(time.time()) - 86400
@@ -316,6 +475,25 @@ data:
                 "SELECT wind_dir, wind_avg FROM outdoor WHERE ts >= ? AND wind_dir IS NOT NULL",
                 (now - 86400,),
             ).fetchall()
+            rain = rain_stats(conn, now)
+            battery = battery_estimate(conn, now)
+            first_ts = conn.execute("SELECT MIN(ts) FROM outdoor").fetchone()[0]
+            health = {
+                "last_packet_ts": row["ts"],
+                "age_s": max(0, now - row["ts"]),
+                "interval_s": PACKET_INTERVAL_S,
+                "packets_24h": 0,
+                "dropped_24h": 0,
+                "rssi": row["rssi"],
+                "snr": row["snr"],
+            }
+            if first_ts is not None:
+                start = max(first_ts, now - 86400)
+                span = max(0, row["ts"] - start)
+                expected = int(span // PACKET_INTERVAL_S) + 1
+                packets = conn.execute("SELECT COUNT(*) FROM outdoor WHERE ts >= ?", (start,)).fetchone()[0]
+                health["packets_24h"] = packets
+                health["dropped_24h"] = max(0, expected - packets)
         finally:
             conn.close()
         rose = [[0, 0, 0, 0] for _ in range(16)]
@@ -344,11 +522,13 @@ data:
             "battery_ok": row["battery_ok"],
             "power_source": power_source,
             "solar_min_lux": SOLAR_MIN_LUX,
-            "battery_life_months": list(BATTERY_LIFE_MONTHS),
+            "battery_estimate": battery,
             "feels_like_C": fl,
             "feels_like_kind": fl_kind,
             "heat_index_C": heat_index(t, h),
             "dew_point_C": dew_point(t, h) if h > 0 else None,
+            "rain": rain,
+            "health": health,
             "day": {
                 "tmin": day["tmin"],
                 "tmax": day["tmax"],
@@ -368,7 +548,7 @@ data:
         hours = max(1, hours if RETENTION_DAYS <= 0 else min(hours, RETENTION_DAYS * 24))
         now = int(time.time())
         since = now - hours * 3600
-        bucket = 300 if hours <= 24 else 900 if hours <= 168 else 3600
+        bucket = 60 if hours <= 1 else 120 if hours <= 6 else 300 if hours <= 24 else 900 if hours <= 168 else 3600
         conn = db_connect()
         conn.create_function("sind", 1, lambda d: math.sin(math.radians(d)))
         conn.create_function("cosd", 1, lambda d: math.cos(math.radians(d)))
@@ -400,17 +580,21 @@ data:
             wd = None
             if s is not None and c is not None and (abs(s) > 1e-6 or abs(c) > 1e-6):
                 wd = round((math.degrees(math.atan2(s, c)) + 360) % 360, 1)
+            temp, hum = r["temp"], r["humidity"]
             outdoor.append(
                 {
                     "ts": r["b"],
-                    "temp": r["temp"],
-                    "humidity": r["humidity"],
+                    "temp": temp,
+                    "humidity": hum,
                     "wind_avg": r["wind_avg"],
                     "wind_gust": r["wind_gust"],
                     "rain": r["rain"],
                     "lux": r["lux"],
                     "uvi": r["uvi"],
                     "wind_dir": wd,
+                    "feels_like": feels_like(temp, r["wind_avg"] or 0, hum or 0)[0] if temp is not None else None,
+                    "dew_point": dew_point(temp, hum) if temp is not None and hum else None,
+                    "heat_index": heat_index(temp, hum) if temp is not None and hum else None,
                 }
             )
         indoor: dict[str, list] = {}
@@ -437,7 +621,12 @@ data:
     .muted{color:var(--muted);font-size:.85rem}
     .hero{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
     .temp{font-size:3.2rem;font-weight:600;line-height:1}
-    .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;margin-top:1rem}
+    .tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.6rem;margin-top:1rem}
+    @media (max-width:900px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    @media (max-width:600px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    .astro{display:flex;flex-wrap:wrap;gap:1.4rem;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .8rem}
+    .astro .k{color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
+    .astro .v{font-size:1.05rem;margin-top:.1rem}
     .tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem}
     .tile .k{color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
     .tile .v{font-size:1.2rem;margin-top:.15rem}
@@ -480,10 +669,20 @@ data:
         <div class="tile"><div class="k">Wind</div><div class="v" id="o-wind">–</div><div class="s" id="o-gust"></div></div>
         <div class="tile"><div class="k">Wind direction</div><div class="v" id="o-dir">–</div><div class="s">avg last 20 s</div></div>
         <div class="tile"><div class="k">Rain today</div><div class="v" id="o-rain">–</div><div class="s" id="o-rain-hour"></div></div>
+        <div class="tile"><div class="k">Rain rate</div><div class="v" id="o-rain-rate">–</div><div class="s" id="o-rain-rate-sub"></div></div>
         <div class="tile"><div class="k">UV index</div><div class="v" id="o-uv">–</div><div class="s" id="o-lux"></div></div>
         <div class="tile"><div class="k">Power</div><div class="v" id="o-power">–</div><div class="s" id="o-power-sub"></div></div>
         <div class="tile"><div class="k">Battery</div><div class="v" id="o-battery">–</div><div class="s" id="o-battery-sub"></div></div>
+        <div class="tile"><div class="k">Station</div><div class="v" id="o-health">–</div><div class="s" id="o-health-sub"></div><div class="s" id="o-health-sub2"></div></div>
       </div>
+    </div>
+    <h2>Astronomy</h2>
+    <div class="astro">
+      <div><div class="k">Sunrise</div><div class="v" id="a-rise">–</div></div>
+      <div><div class="k">Sunset</div><div class="v" id="a-set">–</div></div>
+      <div><div class="k">Daylight</div><div class="v" id="a-day">–</div></div>
+      <div><div class="k">UV forecast</div><div class="v" id="a-uv">–</div></div>
+      <div><div class="k">Radiation forecast</div><div class="v" id="a-rad">–</div></div>
     </div>
     <h2>Radar</h2>
     <div class="card">
@@ -491,25 +690,25 @@ data:
       <div class="radar-ctl"><button id="radar-play">❚❚</button><input id="radar-slider" type="range" min="0" max="0" value="0"><span id="radar-time" class="muted"></span></div>
       <div class="muted" style="margin-top:.3rem">Rain radar last 2 h, 10 min steps: <a href="https://www.rainviewer.com/">RainViewer</a> · map: OpenStreetMap</div>
     </div>
-    <h2>History<span class="range"><button data-r="24h">24 h</button><button data-r="7d">7 d</button><button data-r="30d">30 d</button></span></h2>
+    <h2>History<span class="range"><button data-r="1h">1 h</button><button data-r="6h">6 h</button><button data-r="24h">24 h</button><button data-r="7d">7 d</button><button data-r="30d">30 d</button></span></h2>
     <div class="grid">
       <div class="card"><h3>Temperature (°C)</h3><div class="legend" id="lg-temp"></div><div id="g-temp"></div></div>
       <div class="card"><h3>Humidity (%)</h3><div class="legend" id="lg-hum"></div><div id="g-hum"></div></div>
       <div class="card"><h3>Wind (km/h)</h3><div class="legend" id="lg-wind"></div><div id="g-wind"></div></div>
-      <div class="card"><h3>Rain per bucket (mm)</h3><div class="legend" id="lg-rain"></div><div id="g-rain"></div></div>
+      <div class="card"><h3>Rain rate (mm/h)</h3><div class="legend" id="lg-rain"></div><div id="g-rain"></div></div>
       <div class="card"><h3>Light (lux)</h3><div class="legend" id="lg-lux"></div><div id="g-lux"></div></div>
       <div class="card"><h3>Wind rose (last 24 h)</h3><div id="g-rose"></div></div>
     </div>
     <h2>Indoors</h2>
     <table id="indoor"><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>Last update</th><th>24 h temp</th><th>24 h humidity</th></tr></thead><tbody></tbody></table>
     <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). Indoor sensors over BLE. Updates every minute.<br>
-    Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Battery life is an estimate for 3×AA alkalines with solar assist.</p>
+    Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Remaining battery life is recalculated daily from elapsed time and the measured solar share. Astronomy/forecast values from Open-Meteo.</p>
     </main>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
     const LOC = __LOC__;
     const $ = id => document.getElementById(id);
-    const RANGES = {'24h': 24, '7d': 168, '30d': 720};
+    const RANGES = {'1h': 1, '6h': 6, '24h': 24, '7d': 168, '30d': 720};
     const COLORS = ['#4fa3ff', '#ffb454', '#5fd38d', '#ff6b81', '#b48cff', '#4dd0e1'];
     const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
     let range = localStorage.getItem('climateRange') || '24h';
@@ -556,16 +755,37 @@ data:
         $('o-wind').textContent = f1(o.wind_avg_km_h) + ' km/h';
         $('o-gust').textContent = 'gust ' + f1(o.wind_gust_km_h) + ' · today max ' + f1(o.day.gust_max);
         $('o-dir').textContent = o.wind_dir_deg == null ? '–' : Math.round(o.wind_dir_deg) + '° ' + COMPASS[Math.round((o.wind_dir_deg % 360) / 22.5) % 16];
+        const rn = o.rain || {};
         $('o-rain').textContent = f1(o.day.rain_mm) + ' mm';
-        $('o-rain-hour').textContent = 'last hour ' + f1(o.hour.rain_mm) + ' mm' + (o.last_rain_ts ? ' · last ' + fmtAgo(o.last_rain_ts) : '');
+        $('o-rain-hour').textContent = '24 h ' + f1(rn.last_24h_mm) + ' · event ' + f1(rn.last_event_mm) + ' mm';
+        $('o-rain-rate').textContent = f1(rn.rate_mm_h) + ' mm/h';
+        $('o-rain-rate-sub').textContent = 'last hour ' + f1(o.hour.rain_mm) + ' mm' + (o.last_rain_ts ? ' · ' + fmtAgo(o.last_rain_ts) : '');
         $('o-uv').textContent = o.uvi == null ? '–' : Math.round(o.uvi);
         $('o-lux').textContent = (o.light_lux == null ? '–' : Number(o.light_lux).toLocaleString()) + ' lx';
         $('o-power').textContent = o.power_source === 'solar' ? 'Solar (est.)' : o.power_source === 'battery' ? 'Battery (est.)' : '–';
         $('o-power-sub').textContent = o.light_lux == null ? '' : 'est. from ' + Number(o.light_lux).toLocaleString() + ' lx';
         $('o-battery').textContent = o.battery_ok === 0 ? 'Replace now' : 'OK';
-        const life = o.battery_life_months || [12, 18];
-        $('o-battery-sub').textContent = o.battery_ok === 0 ? 'station reports low' : 'est. ' + life[0] + '–' + life[1] + ' months';
+        const be = o.battery_estimate;
+        $('o-battery-sub').textContent = o.battery_ok === 0 ? 'station reports low'
+          : be ? '~' + be.remaining_low_days + '–' + be.remaining_high_days + ' days left' : '–';
+        $('o-battery-sub').title = be
+          ? `elapsed ${be.elapsed_days} d · solar ${be.solar_hours} h (${Math.round(be.solar_fraction * 100)}%)` : '';
+        const hs = o.health || {};
+        $('o-health').textContent = hs.age_s == null ? '–' : hs.age_s < 60 ? hs.age_s + ' s ago' : Math.round(hs.age_s / 60) + ' min ago';
+        $('o-health-sub').textContent = 'every ' + (hs.interval_s || 20) + ' s'
+          + (hs.dropped_24h == null ? '' : ' · ' + hs.dropped_24h + ' missed/24h');
+        $('o-health-sub2').textContent = 'RSSI ' + (hs.rssi == null ? '–' : Math.round(hs.rssi) + ' dB')
+          + ' · SNR ' + (hs.snr == null ? '–' : Number(hs.snr).toFixed(1) + ' dB');
         windRose($('g-rose'), o.wind_rose);
+      }
+      const a = d.astronomy;
+      if (a) {
+        $('a-rise').textContent = a.sunrise || '–';
+        $('a-set').textContent = a.sunset || '–';
+        $('a-day').textContent = a.daylight_min == null ? '–' : Math.floor(a.daylight_min / 60) + ' h ' + (a.daylight_min % 60) + ' min';
+        $('a-uv').textContent = a.uv_index == null ? '–'
+          : Number(a.uv_index).toFixed(1) + (a.uv_index_max == null ? '' : ' (max ' + Number(a.uv_index_max).toFixed(1) + ')');
+        $('a-rad').textContent = a.radiation_w_m2 == null ? '–' : Math.round(a.radiation_w_m2) + ' W/m²';
       }
       renderIndoor(d.indoor || []);
     }
@@ -689,13 +909,20 @@ data:
         name, color: COLORS[(i + 1) % COLORS.length],
         points: h.indoor[name].map(p => [p.ts, p[key]]),
       }));
-      chart('temp', [{name: 'Outdoor', color: COLORS[0], points: o.map(p => [p.ts, p.temp])}, ...indoor('temp')], {...base, unit: '°C', digits: 1});
+      const hiPts = o.map(p => [p.ts, p.heat_index ?? null]);
+      const tempSeries = [
+        {name: 'Outdoor', color: COLORS[0], points: o.map(p => [p.ts, p.temp])},
+        {name: 'Feels like', color: COLORS[4], points: o.map(p => [p.ts, p.feels_like ?? null])},
+        {name: 'Dew point', color: COLORS[5], points: o.map(p => [p.ts, p.dew_point ?? null])},
+      ];
+      if (hiPts.some(p => p[1] != null)) tempSeries.push({name: 'Heat index', color: COLORS[3], points: hiPts});
+      chart('temp', [...tempSeries, ...indoor('temp')], {...base, unit: '°C', digits: 1});
       chart('hum', [{name: 'Outdoor', color: COLORS[0], points: o.map(p => [p.ts, p.humidity])}, ...indoor('humidity')], {...base, unit: '%', digits: 0});
       chart('wind', [
         {name: 'Gust', color: COLORS[1], points: o.map(p => [p.ts, p.wind_gust])},
         {name: 'Avg', color: COLORS[0], points: o.map(p => [p.ts, p.wind_avg])},
       ], {...base, unit: 'km/h', digits: 1, zero: true});
-      chart('rain', [{name: 'Rain', color: COLORS[0], points: o.map(p => [p.ts, p.rain])}], {...base, unit: 'mm', digits: 2, zero: true, bar: true});
+      chart('rain', [{name: 'Rain rate', color: COLORS[0], points: o.map(p => [p.ts, p.rain == null ? null : p.rain * 3600 / h.bucket])}], {...base, unit: 'mm/h', digits: 2, zero: true, bar: true});
       chart('lux', [{name: 'Light', color: COLORS[1], points: o.map(p => [p.ts, p.lux])}], {...base, unit: 'lx', digits: 0, zero: true});
     }
 
@@ -854,7 +1081,11 @@ data:
             elif parsed.path == "/api/summary":
                 with lock:
                     indoor = latest_rows()
-                payload = json.dumps({"server_now": int(time.time()), "outdoor": outdoor_summary(), "indoor": indoor}).encode()
+                with astro_lock:
+                    astro = astro_cache
+                payload = json.dumps(
+                    {"server_now": int(time.time()), "outdoor": outdoor_summary(), "indoor": indoor, "astronomy": astro}
+                ).encode()
                 ctype = "application/json"
             elif parsed.path == "/api/history":
                 try:
@@ -882,6 +1113,7 @@ data:
     async def main() -> None:
         init_db()
         threading.Thread(target=udp_listener, daemon=True).start()
+        threading.Thread(target=astronomy_loop, daemon=True).start()
         server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         # Passive: BlueZ AdvertisementMonitor, so no scan requests reach the sensors.
