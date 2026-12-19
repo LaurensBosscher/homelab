@@ -520,13 +520,16 @@ function initRadar() {
     layers.delete(key);
     if (visible === key) visible = null;
   }
+  function pruneLayers() {
+    for (const k of [...layers.keys()]) if (!current.has(k) && k !== visible) removeLayer(k);
+  }
   function reveal(key) {
     const rec = layers.get(key);
     if (!rec || !rec.loaded) return;
     for (const [k, r] of layers) if (k !== key) r.layer.setOpacity(0);
     rec.layer.setOpacity(0.65);
     visible = key;
-    for (const k of [...layers.keys()]) if (k !== key) removeLayer(k);
+    pruneLayers();
   }
   function ensureLayer(f) {
     let rec = layers.get(f.path);
@@ -565,10 +568,12 @@ function initRadar() {
       if (j.host !== host) {
         for (const k of [...layers.keys()]) removeLayer(k);
         host = j.host;
+        visible = null;
       }
       frames = j.radar.past;
       current = new Set(frames.map((f) => f.path));
-      for (const k of [...layers.keys()]) if (!current.has(k)) removeLayer(k);
+      for (const f of frames) ensureLayer(f);
+      pruneLayers();
       slider.max = frames.length - 1;
       if (!wasPlaying && prevTime !== null) {
         let target = frames.length - 1, bd = Infinity;
