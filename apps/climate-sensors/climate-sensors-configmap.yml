@@ -343,9 +343,13 @@ data:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", RTL_UDP_PORT))
+        sock.settimeout(20)
         while True:
             touch_heartbeat("udp")
-            packet, _ = sock.recvfrom(4096)
+            try:
+                packet, _ = sock.recvfrom(4096)
+            except socket.timeout:
+                continue
             msg = parse_rtl_frame(packet)
             if not msg:
                 continue

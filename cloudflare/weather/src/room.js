@@ -869,6 +869,8 @@ export class RoomDO {
   }
 
   async archiveCompletedDay(now) {
+    // The private room sees every event; archive only after both rooms have consumed the day.
+    if (this.isPublic) return false;
     const bucket = this.env.ARCHIVE;
     if (!bucket) return false;
     const daySec = 86400;
@@ -877,33 +879,43 @@ export class RoomDO {
     const key = new Date(dayStart * 1000).toISOString().slice(0, 10);
     const state = this.state;
     if (state.lastArchiveDay === key) return false;
-    const visibility = this.isPublic ? "public" : "private";
-    const lagging = await this.env.DB.prepare(
-      `SELECT seq FROM events WHERE visibility = ? AND received_at >= ? AND received_at < ? AND seq > ? LIMIT 1`
+    const cursors = await this.env.DB.prepare("SELECT room, cursor FROM room_cursors").all();
+    const byRoom = Object.fromEntries((cursors.results || []).map((r) => [r.room, Number(r.cursor) || 0]));
+    const maxAll = await this.env.DB.prepare(
+      "SELECT MAX(seq) AS m FROM events WHERE received_at >= ? AND received_at < ?"
     )
-      .bind(visibility, dayStart, today, state.bucketCursor || 0)
+      .bind(dayStart, today)
       .first();
-    if (lagging) return false;
-    const allRows = [];
-    let cursor = 0;
-    while (true) {
-      const res = await this.env.DB.prepare(
-        `SELECT seq, event_id, visibility, source, observed_at, received_at, schema_version, payload
-         FROM events
-         WHERE visibility = ? AND received_at >= ? AND received_at < ? AND seq > ? AND seq <= ?
-         ORDER BY seq LIMIT 1000`
-      )
-        .bind(visibility, dayStart, today, cursor, state.bucketCursor || 0)
-        .all();
-      const rows = res.results || [];
-      if (!rows.length) break;
-      for (const row of rows) allRows.push(row);
-      cursor = rows[rows.length - 1].seq;
-      if (rows.length < 1000) break;
-    }
-    if (allRows.length) {
+    const maxPublic = await this.env.DB.prepare(
+      "SELECT MAX(seq) AS m FROM events WHERE visibility = 'public' AND received_at >= ? AND received_at < ?"
+    )
+      .bind(dayStart, today)
+      .first();
+    if ((maxAll?.m || 0) > (byRoom.private || 0)) return false;
+    if ((maxPublic?.m || 0) > (byRoom.public || 0)) return false;
+    let archivedAny = false;
+    for (const visibility of ["public", "private"]) {
+      const prefix = visibility;
+      const allRows = [];
+      let cursor = 0;
+      while (true) {
+        const res = await this.env.DB.prepare(
+          `SELECT seq, event_id, visibility, source, observed_at, received_at, schema_version, payload
+           FROM events
+           WHERE visibility = ? AND received_at >= ? AND received_at < ? AND seq > ?
+           ORDER BY seq LIMIT 1000`
+        )
+          .bind(visibility, dayStart, today, cursor)
+          .all();
+        const rows = res.results || [];
+        if (!rows.length) break;
+        for (const row of rows) allRows.push(row);
+        cursor = rows[rows.length - 1].seq;
+        if (rows.length < 1000) break;
+      }
+      if (!allRows.length) continue;
+      archivedAny = true;
       const lines = allRows.map((r) => JSON.stringify(r)).join("\n") + "\n";
-      const prefix = this.isPublic ? "public" : "private";
       await bucket.put(`events/${prefix}/${key.slice(0, 7)}/${key}.jsonl`, lines, {
         httpMetadata: { contentType: "application/x-ndjson" },
       });
@@ -914,7 +926,7 @@ export class RoomDO {
       }
     }
     state.lastArchiveDay = key;
-    return true;
+    return archivedAny;
   }
 
   async runAlarm() {
@@ -977,6 +989,11 @@ export class RoomDO {
     for (const { res, maxAge } of RESOLUTIONS) {
       this.sql.exec("DELETE FROM buckets2 WHERE res = ? AND ts < ?", res, now - maxAge);
     }
+    await this.env.DB.prepare(
+      "INSERT INTO room_cursors (room, cursor) VALUES (?, ?) ON CONFLICT(room) DO UPDATE SET cursor = excluded.cursor"
+    )
+      .bind(this.isPublic ? "public" : "private", state.bucketCursor || 0)
+      .run();
     if (await this.archiveCompletedDay(now)) changed = true;
     ensureBattery(state, now, solarMin);
     pruneState(state, now);

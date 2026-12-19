@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS room_cursors (
+  room TEXT PRIMARY KEY,
+  cursor INTEGER NOT NULL
+);
