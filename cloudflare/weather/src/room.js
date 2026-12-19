@@ -26,6 +26,15 @@ const RESOLUTIONS = [
   { res: 3600, maxAge: 32 * 86400 },
 ];
 const PERIODS = ["day", "wtd", "mtd", "ytd"];
+const WARN_TYPE_LABELS = {
+  1: "Thunderstorm",
+  2: "Rain",
+  3: "Snow",
+  4: "Wind",
+  5: "Ground frost",
+  10: "Forest fire",
+  11: "Flood",
+};
 const EXTREMA_METRICS = [
   "temp_C",
   "humidity_pct",
@@ -73,6 +82,8 @@ function newState() {
     astroFailedTs: 0,
     forecast: null,
     forecastFailedTs: 0,
+    warnings: null,
+    warningsFailedTs: 0,
   };
 }
 
@@ -502,6 +513,65 @@ export class RoomDO {
     }
   }
 
+  async ensureWarnings(state, now) {
+    if (state.warnings && now - state.warnings.updated_ts < ASTRO_REFRESH_S) return false;
+    if (state.warningsFailedTs && now - state.warningsFailedTs < 300) return false;
+    const plz = String(this.env.FORECAST_PLZ || "895200");
+    const url = `https://app-prod-ws.meteoswiss-app.ch/v1/plzDetail?plz=${encodeURIComponent(plz)}`;
+    try {
+      const resp = await fetch(url, {
+        headers: {
+          accept: "application/json",
+          "accept-language": "en",
+          "user-agent": "android-31 ch.admin.meteoswiss-2160000",
+        },
+      });
+      if (!resp.ok) throw new Error(`meteoswiss warnings ${resp.status}`);
+      const j = await resp.json();
+      const raw = Array.isArray(j.warnings) ? j.warnings : [];
+      const clean = (s) =>
+        String(s || "")
+          .replace(/<[^>]*>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 600);
+      const seen = new Set();
+      const items = [];
+      for (const w of raw) {
+        if (!w || typeof w !== "object") continue;
+        const typeCode = w.warnType == null ? null : Number(w.warnType);
+        const level = Number(w.warnLevel) || 0;
+        const region = w.regionId ?? null;
+        const key = `${typeCode}|${level}|${region}|${w.validFrom ?? ""}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const links = Array.isArray(w.links) ? w.links : [];
+        const link = links.find((l) => l && typeof l === "object" && l.url)?.url || null;
+        const text = clean(w.text || w.htmlText || "");
+        if (!text && !typeCode) continue;
+        items.push({
+          type: typeCode,
+          type_label: WARN_TYPE_LABELS[typeCode] || "Weather warning",
+          level,
+          region_id: region,
+          valid_from: w.validFrom ?? null,
+          valid_until: w.validUntil ?? w.validTo ?? null,
+          outlook: !!w.outlook,
+          text,
+          link,
+        });
+      }
+      items.sort((a, b) => (b.level || 0) - (a.level || 0));
+      state.warnings = { source: "MeteoSwiss", items, updated_ts: now };
+      state.warningsFailedTs = 0;
+      return true;
+    } catch (err) {
+      console.error("warnings fetch failed", String(err));
+      state.warningsFailedTs = now;
+      return false;
+    }
+  }
+
   buildSnapshot(state, now) {
     const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
     ensurePeriods(state, now);
@@ -584,6 +654,7 @@ export class RoomDO {
       indoor: this.isPublic ? [] : buildIndoorRows(state, now),
       astronomy: state.astro,
       forecast: state.forecast,
+      warnings: state.warnings,
       extrema: buildExtrema(state, now),
     };
   }
@@ -698,6 +769,8 @@ export class RoomDO {
     if (astroChanged) changed = true;
     const forecastChanged = await this.ensureForecast(state, now);
     if (forecastChanged) changed = true;
+    const warningsChanged = await this.ensureWarnings(state, now);
+    if (warningsChanged) changed = true;
 
     let maxSeq = state.bucketCursor || 0;
     let processed = 0;
@@ -858,6 +931,7 @@ export class RoomDO {
       const state = this.loadState() || newState();
       let astroDirty = await this.ensureAstronomy(state, now);
       if (await this.ensureForecast(state, now)) astroDirty = true;
+      if (await this.ensureWarnings(state, now)) astroDirty = true;
       if (astroDirty) this.saveState(state);
       const snapshot = this.buildSnapshot(state, now);
       const pair = new WebSocketPair();
@@ -870,6 +944,7 @@ export class RoomDO {
       const state = this.loadState() || newState();
       let dirty = await this.ensureAstronomy(state, now);
       if (await this.ensureForecast(state, now)) dirty = true;
+      if (await this.ensureWarnings(state, now)) dirty = true;
       if (dirty) this.saveState(state);
       const snapshot = this.buildSnapshot(state, now);
       this.saveState(state);

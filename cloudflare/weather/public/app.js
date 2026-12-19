@@ -75,6 +75,36 @@ function weatherIcon(code) {
   return "☁️";
 }
 
+const WARN_LEVEL_LABEL = ["", "Minor", "Moderate", "Significant", "Severe", "Very severe"];
+
+function fmtWarningTs(v) {
+  if (v == null) return "";
+  const ms = typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v);
+  if (!Number.isFinite(ms)) return "";
+  return fmtTime(Math.floor(ms / 1000), 24);
+}
+
+function renderWarnings(w) {
+  const el = $("warnings");
+  if (!el) return;
+  const items = w && Array.isArray(w.items) ? w.items : [];
+  if (!items.length) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = items.map((it) => {
+    const lvl = Math.max(1, Math.min(5, Number(it.level) || 1));
+    const levelLabel = WARN_LEVEL_LABEL[lvl] || "Warning";
+    const from = it.valid_from != null ? fmtWarningTs(it.valid_from) : "";
+    const until = it.valid_until != null ? fmtWarningTs(it.valid_until) : "";
+    const valid = [from ? "from " + from : "", until ? "until " + until : ""].filter(Boolean).join(" · ");
+    const link = it.link ? ` <a href="${esc(it.link)}" target="_blank" rel="noopener">Details</a>` : "";
+    return `<div class="warning level-${lvl}"><b>MeteoSwiss warning · ${esc(it.type_label || "Weather warning")} · Level ${lvl} (${levelLabel})${valid ? " · " + esc(valid) : ""}</b>${esc(it.text || "")}${link}</div>`;
+  }).join("");
+}
+
 function renderForecast(f) {
   const el = $("forecast");
   if (!el) return;
@@ -275,6 +305,7 @@ function renderSummary(d) {
     $("a-rad").textContent = a.radiation_w_m2 == null ? "–" : Math.round(a.radiation_w_m2) + " W/m²";
   }
   renderExtrema(d.extrema);
+  renderWarnings(d.warnings);
   renderForecast(d.forecast);
   renderIndoor(d.indoor || []);
   updateLiveDot();
@@ -414,6 +445,12 @@ function renderCharts(h) {
     { name: "Avg", color: COLORS[0], points: o.map((p) => [p.ts, p.wind_avg]) },
   ], { ...base, unit: "km/h", digits: 1, zero: true });
   chart("rain", [{ name: "Rain rate", color: COLORS[0], points: o.map((p) => [p.ts, p.rain == null ? null : p.rain * 3600 / h.bucket]) }], { ...base, unit: "mm/h", digits: 2, zero: true, bar: true });
+  let rainAcc = 0;
+  const rainAccPts = o.map((p) => {
+    rainAcc += Number(p.rain) || 0;
+    return [p.ts, rainAcc];
+  });
+  chart("rainacc", [{ name: "Accumulated", color: COLORS[0], points: rainAccPts }], { ...base, unit: "mm", digits: 2, zero: true });
   chart("lux", [{ name: "Light", color: COLORS[1], points: o.map((p) => [p.ts, p.lux]) }], { ...base, unit: "lx", digits: 0, zero: true });
 }
 
