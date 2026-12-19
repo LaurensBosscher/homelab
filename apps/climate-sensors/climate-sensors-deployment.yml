@@ -108,9 +108,14 @@ spec:
             # Only listed MACs are recorded and shown. Bed Room sensor removed (no signal).
             - name: SENSOR_NAMES
               value: "E7:2E:00:81:24:34=Living Room"
+            - name: BACKGROUNDS_DIR
+              value: /backgrounds
           volumeMounts:
             - name: script
               mountPath: /app
+              readOnly: true
+            - name: backgrounds
+              mountPath: /backgrounds
               readOnly: true
             - name: deps
               mountPath: /deps
@@ -191,6 +196,13 @@ spec:
         - name: script
           configMap:
             name: climate-sensors-script
+        - name: backgrounds
+          projected:
+            sources:
+              - configMap:
+                  name: climate-sensors-backgrounds-a
+              - configMap:
+                  name: climate-sensors-backgrounds-b
         - name: deps
           emptyDir:
             sizeLimit: 128Mi
