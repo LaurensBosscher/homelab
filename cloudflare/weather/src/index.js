@@ -366,13 +366,6 @@ export default {
         headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
       });
     }
-    if (path === "/api/latest") {
-      const upstream = await roomStub(env, isPublic).fetch("https://room/latest");
-      return new Response(upstream.body, {
-        status: upstream.status,
-        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-      });
-    }
     if (path === "/ws") {
       const origin = request.headers.get("Origin");
       if (!origin || origin !== url.origin) {

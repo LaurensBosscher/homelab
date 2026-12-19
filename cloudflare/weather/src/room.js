@@ -1,14 +1,11 @@
 import {
-  BATTERY_ONLY_DAYS,
   PACKET_INTERVAL_S,
   RAIN_EVENT_GAP_S,
-  SOLAR_FUTURE_CAP,
   TZ,
   dewPoint,
   feelsLike,
   heatIndex,
   jsonResponse,
-  localDayKey,
   parseIsoSeconds,
   periodStarts,
   round,
@@ -54,12 +51,9 @@ function freshPeriod(key, start) {
 
 function newState() {
   return {
-    seeded: false,
     stationLiveTs: null,
-    solarSeedMaxSeq: 0,
-    solarSamplesTotal: 0,
     liveCursor: 0,
-    bucketCursor: 0,
+    singlePathVersion: 0,
     lastArchiveDay: null,
     periods: {},
     outdoor: {
@@ -77,7 +71,7 @@ function newState() {
       packetTimes: [],
       windSamples: [],
       gustSamples: [],
-      battery: null,
+      low_battery_packets: 0,
     },
     indoor: {},
     astro: null,
@@ -153,39 +147,6 @@ function applyExtrema(state, data, ts, starts, rainRate) {
   }
 }
 
-function ensureBattery(state, now, solarMinLux) {
-  const liveTs = state.stationLiveTs;
-  if (!liveTs) {
-    state.outdoor.battery = null;
-    return;
-  }
-  const day = localDayKey(now);
-  const existing = state.outdoor.battery;
-  if (existing && existing.day === day && existing.solar_samples === (state.solarSamplesTotal || 0)) return;
-  const elapsedS = Math.max(now - liveTs, 60);
-  const solarS = Math.min(elapsedS, (state.solarSamplesTotal || 0) * PACKET_INTERVAL_S);
-  const solarFraction = solarS / elapsedS;
-  const elapsedDays = elapsedS / 86400;
-  const batteryDaysUsed = Math.max(0, (elapsedS - solarS) / 86400);
-  const futureSolar = Math.min(Math.max(solarFraction, 0), SOLAR_FUTURE_CAP);
-  const remLow = Math.max(0, BATTERY_ONLY_DAYS[0] - batteryDaysUsed);
-  const remHigh = Math.max(0, BATTERY_ONLY_DAYS[1] - batteryDaysUsed);
-  state.outdoor.battery = {
-    day,
-    ts: now,
-    elapsed_days: round(elapsedDays, 2),
-    solar_hours: round(solarS / 3600, 2),
-    solar_fraction: round(solarFraction, 4),
-    battery_days_used: round(batteryDaysUsed, 2),
-    remaining_low_days: Math.round(remLow / (1 - futureSolar)),
-    remaining_high_days: Math.round(remHigh / (1 - futureSolar)),
-    total_low_days: Math.round(BATTERY_ONLY_DAYS[0] / (1 - futureSolar)),
-    total_high_days: Math.round(BATTERY_ONLY_DAYS[1] / (1 - futureSolar)),
-    solar_min_lux: solarMinLux,
-    solar_samples: state.solarSamplesTotal || 0,
-  };
-}
-
 function applyIndoorEvent(state, event, now) {
   const d = event.data;
   const mac = String(d.mac || "unknown").toUpperCase();
@@ -203,7 +164,7 @@ function applyIndoorEvent(state, event, now) {
   row.samples = row.samples.filter((s) => s[0] >= now - 86400);
 }
 
-function applyOutdoorEvent(state, event, starts, now, solarMinLux, liveTs) {
+function applyOutdoorEvent(state, event, starts, now) {
   const d = event.data;
   const ts = event.observed_at;
   const out = state.outdoor;
@@ -256,15 +217,8 @@ function applyOutdoorEvent(state, event, starts, now, solarMinLux, liveTs) {
     out.windSamples.push([ts, sector, cls]);
   }
   if (d.wind_gust_km_h != null) out.gustSamples.push([ts, Number(d.wind_gust_km_h)]);
-  const lux = d.light_lux;
-  if (
-    lux != null &&
-    Number(lux) >= solarMinLux &&
-    event.seq > (state.solarSeedMaxSeq || 0) &&
-    (!liveTs || ts >= liveTs)
-  ) {
-    state.solarSamplesTotal = (state.solarSamplesTotal || 0) + 1;
-  }
+  if (d.battery_ok === 0) out.low_battery_packets = (out.low_battery_packets || 0) + 1;
+  else if (d.battery_ok === 1) out.low_battery_packets = 0;
 }
 
 function rainSummary(state, now) {
@@ -378,16 +332,16 @@ export class RoomDO {
     let state = this.loadState();
     if (!state) {
       state = newState();
-      state.stationLiveTs = parseIsoSeconds(this.env.STATION_LIVE_TS);
-      await this.seedSolar(state);
       this.saveState(state);
     }
+    if (!state.stationLiveTs) state.stationLiveTs = parseIsoSeconds(this.env.STATION_LIVE_TS);
     if ((state.archiveVersion || 0) < 2) {
       state.lastArchiveDay = null;
       state.archiveVersion = 2;
     }
     this.state = state;
     this.migrateBuckets();
+    await this.catchUpOldBacklog(state, Math.floor(Date.now() / 1000));
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null) await this.ctx.storage.setAlarm(Date.now() + ALARM_INTERVAL_MS);
   }
@@ -413,30 +367,6 @@ export class RoomDO {
       }
       this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES ('buckets_v2_migrated', '1')");
     });
-  }
-
-  async seedSolar(state) {
-    const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
-    const liveTs = state.stationLiveTs;
-    try {
-      const where = this.isPublic ? "WHERE visibility = 'public'" : "";
-      const sql = `SELECT COALESCE(MAX(seq), 0) AS max_seq,
-                          MIN(observed_at) AS min_obs,
-                          SUM(CASE WHEN source = 'outdoor'
-                                    AND observed_at >= ?
-                                    AND CAST(json_extract(payload, '$.light_lux') AS REAL) >= ?
-                                   THEN 1 ELSE 0 END) AS solar
-                   FROM events ${where}`;
-      const row = await this.env.DB.prepare(sql).bind(liveTs ?? 0, solarMin).first();
-      state.solarSeedMaxSeq = row?.max_seq || 0;
-      state.solarSamplesTotal = row?.solar || 0;
-      if (!state.stationLiveTs && row?.min_obs) state.stationLiveTs = row.min_obs;
-    } catch (err) {
-      console.error("solar seed failed", String(err));
-      state.solarSeedMaxSeq = 0;
-      state.solarSamplesTotal = 0;
-    }
-    state.seeded = true;
   }
 
   loadState() {
@@ -606,7 +536,6 @@ export class RoomDO {
     const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
     ensurePeriods(state, now);
     pruneState(state, now);
-    ensureBattery(state, now, solarMin);
     const out = state.outdoor;
     const latest = out.latest;
     let outdoor = null;
@@ -647,7 +576,10 @@ export class RoomDO {
         battery_ok: latest.battery_ok,
         power_source: lux == null ? null : lux >= solarMin ? "solar" : "battery",
         solar_min_lux: solarMin,
-        battery_estimate: out.battery,
+        station_live_ts: state.stationLiveTs,
+        station_days: state.stationLiveTs
+          ? round(Math.max(0, (now - state.stationLiveTs) / 86400), 1)
+          : null,
         feels_like_C: feels,
         feels_like_kind: feelsKind,
         wind_chill_C: windChill(temp, wind),
@@ -660,6 +592,7 @@ export class RoomDO {
           interval_s: PACKET_INTERVAL_S,
           packets_24h: packetTimes.length,
           dropped_24h: dropped,
+          battery_low_packets: out.low_battery_packets || 0,
           rssi: this.isPublic ? null : latest.rssi,
           snr: this.isPublic ? null : latest.snr,
         },
@@ -689,45 +622,105 @@ export class RoomDO {
     };
   }
 
+  async catchUpOldBacklog(state, now) {
+    if ((state.singlePathVersion || 0) >= 1) return false;
+    const starts = ensurePeriods(state, now);
+    const where = this.isPublic ? "AND visibility = 'public'" : "";
+    let changed = false;
+    let processed = 0;
+    for (let round = 0; round < 20 && processed < 20000; round++) {
+      const result = await this.env.DB.prepare(
+        `SELECT seq, event_id, visibility, source, observed_at, payload
+         FROM events WHERE seq > ? ${where} ORDER BY seq LIMIT 500`
+      )
+        .bind(state.liveCursor || 0)
+        .all();
+      const rows = result.results || [];
+      if (!rows.length) break;
+      const acc = new Map();
+      let liveChanged = false;
+      this.ctx.storage.transactionSync(() => {
+        for (const row of rows) {
+          const seq = Number(row.seq);
+          if (!Number.isFinite(seq) || seq <= state.liveCursor) continue;
+          let parsed = null;
+          try {
+            parsed = JSON.parse(row.payload);
+          } catch {
+            parsed = null;
+          }
+          if (parsed) {
+            const event = {
+              seq,
+              event_id: row.event_id,
+              visibility: row.visibility,
+              source: row.source,
+              observed_at: row.observed_at,
+              data: parsed,
+            };
+            this.accumulateBucket(acc, event, parsed);
+            if (event.source === "indoor") applyIndoorEvent(state, event, now);
+            else applyOutdoorEvent(state, event, starts, now);
+            liveChanged = true;
+          }
+          state.liveCursor = seq;
+        }
+        if (acc.size) this.upsertBuckets(acc);
+        if (liveChanged) pruneState(state, now);
+        this.saveState(state);
+      });
+      if (liveChanged) changed = true;
+      processed += rows.length;
+      if (rows.length < 500) break;
+    }
+    state.singlePathVersion = 1;
+    this.saveState(state);
+    return changed;
+  }
+
   async applyEventBatch(events) {
     await this.ready;
     const now = Math.floor(Date.now() / 1000);
-    const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
     const state = this.state;
     const starts = ensurePeriods(state, now);
     let applied = 0;
+    const acc = new Map();
     const sorted = [...events].sort((a, b) => Number(a.seq) - Number(b.seq));
-    for (const event of sorted) {
-      const seq = Number(event.seq);
-      if (!Number.isFinite(seq) || seq <= state.liveCursor) continue;
-      let data;
-      try {
-        data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
-      } catch {
-        continue;
+    this.ctx.storage.transactionSync(() => {
+      for (const event of sorted) {
+        const seq = Number(event.seq);
+        if (!Number.isFinite(seq) || seq <= state.liveCursor) continue;
+        let data;
+        try {
+          data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        } catch {
+          state.liveCursor = seq;
+          continue;
+        }
+        const ev = {
+          seq,
+          event_id: event.event_id,
+          visibility: event.visibility,
+          source: event.source,
+          observed_at: Number(event.observed_at),
+          data,
+        };
+        if (ev.source === "indoor") {
+          applyIndoorEvent(state, ev, now);
+        } else {
+          applyOutdoorEvent(state, ev, starts, now);
+        }
+        this.accumulateBucket(acc, ev, data);
+        state.liveCursor = seq;
+        applied++;
       }
-      const ev = {
-        seq,
-        event_id: event.event_id,
-        visibility: event.visibility,
-        source: event.source,
-        observed_at: Number(event.observed_at),
-        data,
-      };
-      if (ev.source === "indoor") {
-        applyIndoorEvent(state, ev, now);
-      } else {
-        applyOutdoorEvent(state, ev, starts, now, solarMin, state.stationLiveTs);
+      if (applied) {
+        this.upsertBuckets(acc);
+        pruneState(state, now);
+        this.saveState(state);
       }
-      state.liveCursor = seq;
-      applied++;
-    }
-    if (applied) {
-      ensureBattery(state, now, solarMin);
-      pruneState(state, now);
-      this.saveState(state);
-      await this.broadcast(this.buildSnapshot(state, now));
-    }
+    });
+    if (applied) await this.broadcast(this.buildSnapshot(state, now));
     return { ok: true, applied };
   }
 
@@ -933,6 +926,45 @@ export class RoomDO {
     return archivedAny;
   }
 
+  async syncProvidersFromPublic(state, now) {
+    const stale =
+      !state.astro ||
+      now - (state.astro.updated_ts || 0) >= ASTRO_REFRESH_S ||
+      !state.forecast ||
+      now - (state.forecast.updated_ts || 0) >= ASTRO_REFRESH_S ||
+      !state.warnings ||
+      now - (state.warnings.updated_ts || 0) >= ASTRO_REFRESH_S;
+    if (!stale) return false;
+    try {
+      const id = this.env.ROOM.idFromName("public");
+      const resp = await this.env.ROOM.get(id).fetch("https://room/provider-cache", {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!resp.ok) return false;
+      const cached = await resp.json();
+      let changed = false;
+      if (cached.astro) {
+        state.astro = cached.astro;
+        changed = true;
+      }
+      if (cached.forecast) {
+        state.forecast = cached.forecast;
+        changed = true;
+      }
+      if (cached.warnings) {
+        state.warnings = cached.warnings;
+        changed = true;
+      }
+      if (cached.forecastFailedTs) state.forecastFailedTs = cached.forecastFailedTs;
+      if (cached.warningsFailedTs) state.warningsFailedTs = cached.warningsFailedTs;
+      if (cached.astroFailedTs) state.astroFailedTs = cached.astroFailedTs;
+      return changed;
+    } catch (err) {
+      console.error("provider cache sync failed", String(err));
+      return false;
+    }
+  }
+
   async runAlarm() {
     await this.ready;
     const now = Math.floor(Date.now() / 1000);
@@ -941,58 +973,14 @@ export class RoomDO {
       state.lastArchiveDay = null;
       state.archiveVersion = 2;
     }
-    const starts = ensurePeriods(state, now);
-    const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
+    ensurePeriods(state, now);
     let changed = false;
-    if (await this.ensureAstronomy(state, now)) changed = true;
-    if (await this.ensureForecast(state, now)) changed = true;
-    if (await this.ensureWarnings(state, now)) changed = true;
-
-    let processed = 0;
-    const where = this.isPublic ? "AND visibility = 'public'" : "";
-    for (let round = 0; round < 4 && processed < 2000; round++) {
-      const result = await this.env.DB.prepare(
-        `SELECT seq, event_id, visibility, source, observed_at, received_at, payload
-         FROM events WHERE seq > ? ${where} ORDER BY seq LIMIT 500`
-      )
-        .bind(state.bucketCursor || 0)
-        .all();
-      const rows = result.results || [];
-      if (!rows.length) break;
-      const acc = new Map();
-      let liveChanged = false;
-      this.ctx.storage.transactionSync(() => {
-        for (const row of rows) {
-          let parsed = null;
-          try {
-            parsed = JSON.parse(row.payload);
-          } catch {
-            parsed = null;
-          }
-          if (parsed) {
-            const event = {
-              seq: row.seq,
-              event_id: row.event_id,
-              visibility: row.visibility,
-              source: row.source,
-              observed_at: row.observed_at,
-              data: parsed,
-            };
-            this.accumulateBucket(acc, event, parsed);
-            if (row.seq > state.liveCursor) {
-              if (event.source === "indoor") applyIndoorEvent(state, event, now);
-              else applyOutdoorEvent(state, event, starts, now, solarMin, state.stationLiveTs);
-              state.liveCursor = row.seq;
-              liveChanged = true;
-            }
-          }
-        }
-        this.upsertBuckets(acc);
-        state.bucketCursor = rows[rows.length - 1].seq;
-      });
-      if (liveChanged) changed = true;
-      processed += rows.length;
-      if (rows.length < 500) break;
+    if (this.isPublic) {
+      if (await this.ensureAstronomy(state, now)) changed = true;
+      if (await this.ensureForecast(state, now)) changed = true;
+      if (await this.ensureWarnings(state, now)) changed = true;
+    } else if (await this.syncProvidersFromPublic(state, now)) {
+      changed = true;
     }
     for (const { res, maxAge } of RESOLUTIONS) {
       this.sql.exec("DELETE FROM buckets2 WHERE res = ? AND ts < ?", res, now - maxAge);
@@ -1000,10 +988,9 @@ export class RoomDO {
     await this.env.DB.prepare(
       "INSERT INTO room_cursors (room, cursor) VALUES (?, ?) ON CONFLICT(room) DO UPDATE SET cursor = excluded.cursor"
     )
-      .bind(this.isPublic ? "public" : "private", state.bucketCursor || 0)
+      .bind(this.isPublic ? "public" : "private", state.liveCursor || 0)
       .run();
     if (await this.archiveCompletedDay(now)) changed = true;
-    ensureBattery(state, now, solarMin);
     pruneState(state, now);
     this.saveState(state);
     if (changed) await this.broadcast(this.buildSnapshot(state, now));
@@ -1115,8 +1102,15 @@ export class RoomDO {
       const payload = await this.buildHistory(this.state, hours, now);
       return jsonResponse(payload);
     }
-    if (url.pathname === "/latest") {
-      return jsonResponse(this.isPublic ? [] : buildIndoorRows(this.state, now));
+    if (url.pathname === "/provider-cache" && this.isPublic) {
+      return jsonResponse({
+        astro: this.state.astro,
+        forecast: this.state.forecast,
+        warnings: this.state.warnings,
+        astroFailedTs: this.state.astroFailedTs,
+        forecastFailedTs: this.state.forecastFailedTs,
+        warningsFailedTs: this.state.warningsFailedTs,
+      });
     }
     if (url.pathname === "/apply" && request.method === "POST") {
       let body;
@@ -1129,16 +1123,6 @@ export class RoomDO {
       return jsonResponse(await this.applyEventBatch(events));
     }
     return new Response("Not found", { status: 404 });
-  }
-
-  async webSocketMessage(ws, message) {
-    if (message === "ping") {
-      try {
-        ws.send("pong");
-      } catch {
-        // closed
-      }
-    }
   }
 
   async webSocketClose(ws) {

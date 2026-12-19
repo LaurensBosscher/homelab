@@ -289,10 +289,17 @@ function renderSummary(d) {
     $("o-lux").textContent = (o.light_lux == null ? "–" : Number(o.light_lux).toLocaleString()) + " lx";
     $("o-power").textContent = o.power_source === "solar" ? "Solar (est.)" : o.power_source === "battery" ? "Battery (est.)" : "–";
     $("o-power-sub").textContent = o.light_lux == null ? "" : "est. from " + Number(o.light_lux).toLocaleString() + " lx";
-    $("o-battery").textContent = o.battery_ok === 0 ? "Replace now" : "OK";
-    const be = o.battery_estimate;
-    $("o-battery-sub").textContent = o.battery_ok === 0 ? "station reports low" : be ? "~" + be.remaining_low_days + "–" + be.remaining_high_days + " days left" : "–";
-    $("o-battery-sub").title = be ? `elapsed ${be.elapsed_days} d · solar ${be.solar_hours} h (${Math.round(be.solar_fraction * 100)}%)` : "";
+    $("o-battery").textContent = o.battery_ok === 0 ? "Replace now" : o.battery_ok === 1 ? "OK" : "–";
+    let liveSince = "";
+    if (o.station_live_ts) {
+      const date = new Date(o.station_live_ts * 1000).toLocaleDateString("en-GB", {
+        day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Zurich",
+      });
+      const days = o.station_days == null ? null : Math.floor(o.station_days);
+      liveSince = `live since ${date}` + (days == null ? "" : ` · ${days} ${days === 1 ? "day" : "days"}`);
+    }
+    $("o-battery-sub").textContent = o.battery_ok === 0 ? "station reports low" : (liveSince || "–");
+    $("o-battery-sub").title = liveSince;
     const hs = o.health || {};
     $("o-health").textContent = hs.age_s == null ? "–" : hs.age_s < 60 ? hs.age_s + " s ago" : Math.round(hs.age_s / 60) + " min ago";
     $("o-health-interval").textContent = (hs.interval_s || 20) + " s";

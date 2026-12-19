@@ -1,8 +1,6 @@
 export const TZ = "Europe/Zurich";
 export const PACKET_INTERVAL_S = 20;
 export const RAIN_EVENT_GAP_S = 3600;
-export const BATTERY_ONLY_DAYS = [270, 360];
-export const SOLAR_FUTURE_CAP = 0.40;
 
 const TZ_PARTS = new Intl.DateTimeFormat("en-GB", {
   timeZone: TZ,
@@ -56,10 +54,6 @@ export function periodStarts(nowSec) {
     mtd: { key: `${p.year}-${pad(p.month)}`, start: monthStart },
     ytd: { key: String(p.year), start: yearStart },
   };
-}
-
-export function localDayKey(ts) {
-  return periodStarts(ts).day.key;
 }
 
 export function parseIsoSeconds(value) {

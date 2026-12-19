@@ -44,8 +44,6 @@ spec:
               value: "1"
             - name: OUTBOX_DB
               value: /data/outbox.db
-            - name: LEGACY_DB_PATH
-              value: /data/readings.db
             - name: INGEST_URL
               value: https://weather.bosscher.ch/api/ingest
             - name: INGEST_SECRET

@@ -28,7 +28,6 @@ data:
     from bleak.assigned_numbers import AdvertisementDataType
 
     OUTBOX_DB = os.environ.get("OUTBOX_DB", "/data/outbox.db")
-    LEGACY_DB = os.environ.get("LEGACY_DB_PATH", "/data/readings.db")
     INGEST_URL = os.environ.get("INGEST_URL", "https://weather.bosscher.ch/api/ingest")
     INGEST_SECRET = os.environ.get("INGEST_SECRET", "")
     WRITE_INTERVAL = int(os.environ.get("WRITE_INTERVAL", "60"))
@@ -108,86 +107,6 @@ data:
             (event["event_id"], json.dumps(event, separators=(",", ":")), now),
         )
         return cur.rowcount > 0
-
-
-    def migrate_legacy() -> None:
-        global rain_last
-        if not os.path.exists(LEGACY_DB):
-            return
-        conn = db_connect()
-        if meta_get(conn, "legacy_migrated") == "1":
-            conn.close()
-            return
-        try:
-            legacy = sqlite3.connect(f"file:{LEGACY_DB}?mode=ro", uri=True, timeout=15)
-            legacy.row_factory = sqlite3.Row
-            tables = {r[0] for r in legacy.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            count = 0
-            with conn:
-                if "outdoor" in tables:
-                    rows = legacy.execute("SELECT rowid, * FROM outdoor ORDER BY rowid").fetchall()
-                    for r in rows:
-                        row = dict(r)
-                        ts = int(row["ts"])
-                        event = {
-                            "event_id": f"legacy-outdoor-{row['rowid']}-{ts}",
-                            "source": "outdoor",
-                            "visibility": "public",
-                            "observed_at": ts,
-                            "schema_version": 1,
-                            "data": {
-                                "id": row.get("id"),
-                                "temp_C": row.get("temp"),
-                                "humidity": row.get("humidity"),
-                                "wind_avg_km_h": row.get("wind_avg"),
-                                "wind_gust_km_h": row.get("wind_gust"),
-                                "wind_dir_deg": row.get("wind_dir"),
-                                "rain_mm": row.get("rain_mm"),
-                                "rain_delta": row.get("rain_delta") or 0,
-                                "uvi": row.get("uvi"),
-                                "light_lux": row.get("lux"),
-                                "battery_ok": row.get("battery_ok"),
-                                "rssi": row.get("rssi"),
-                                "snr": row.get("snr"),
-                            },
-                        }
-                        if enqueue(conn, event, ts):
-                            count += 1
-                    last = legacy.execute(
-                        "SELECT rain_mm FROM outdoor WHERE rain_mm IS NOT NULL ORDER BY ts DESC LIMIT 1"
-                    ).fetchone()
-                    if last is not None:
-                        rain_last = float(last["rain_mm"])
-                        meta_set(conn, "rain_last", str(rain_last))
-                if "readings" in tables:
-                    rows = legacy.execute("SELECT rowid, * FROM readings ORDER BY rowid").fetchall()
-                    for r in rows:
-                        row = dict(r)
-                        ts = int(row["ts"])
-                        event = {
-                            "event_id": f"legacy-indoor-{row['rowid']}-{ts}",
-                            "source": "indoor",
-                            "visibility": "private",
-                            "observed_at": ts,
-                            "schema_version": 1,
-                            "data": {
-                                "mac": row.get("mac"),
-                                "name": row.get("name"),
-                                "temp_C": row.get("temp"),
-                                "humidity": row.get("humidity"),
-                                "battery": row.get("battery"),
-                                "rssi": row.get("rssi"),
-                            },
-                        }
-                        if enqueue(conn, event, ts):
-                            count += 1
-                meta_set(conn, "legacy_migrated", "1")
-            legacy.close()
-            print(f"queued {count} legacy events from {LEGACY_DB}", flush=True)
-        except Exception as exc:
-            print(f"legacy migration failed (will retry): {exc}", flush=True)
-        finally:
-            conn.close()
 
 
     def parse_mibeacon(data: bytes) -> dict | None:
@@ -534,7 +453,6 @@ data:
 
     async def main() -> None:
         init_outbox()
-        migrate_legacy()
         threading.Thread(target=run_forever, args=("sender", sender_loop), daemon=True).start()
         threading.Thread(target=run_forever, args=("udp", udp_listener), daemon=True).start()
         scanner = BleakScanner(

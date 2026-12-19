@@ -91,7 +91,7 @@
   </div>
 
   <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). <span id="indoor-foot">Indoor sensors over BLE. </span>Live updates over WebSocket; history refreshes at the selected range's interval.<br>
-  Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Remaining battery life is recalculated daily from elapsed time and the measured solar share. Astronomy/forecast values and weather scene from Open-Meteo.</p>
+  Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Battery state comes from the station's `battery_ok` flag. Astronomy/forecast values and weather scene from Open-Meteo.</p>
 </main>
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/app.js"></script>

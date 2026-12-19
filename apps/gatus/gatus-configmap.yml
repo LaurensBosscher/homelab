@@ -288,6 +288,7 @@ data:
         conditions:
           - "[STATUS] == 200"
           - "[BODY].outdoor.health.age_s < 180"
+          - "[BODY].outdoor.health.battery_low_packets < 2"
 
       - name: forgejo
         group: cluster
