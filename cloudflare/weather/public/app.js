@@ -23,7 +23,7 @@ const EXTREMA_ROWS = [
   { key: "humidity_pct", label: "Humidity", digits: 0, unit: "%" },
   { key: "wind_avg_km_h", label: "Wind speed (avg)", digits: 1, unit: "km/h" },
   { key: "wind_gust_km_h", label: "Wind gust (max)", digits: 1, unit: "km/h", maxOnly: true },
-  { key: "rain_rate_mm_h", label: "Rain rate", digits: 1, unit: "mm/h" },
+  { key: "rain_rate_mm_h", label: "Rain rate (max)", digits: 1, unit: "mm/h", maxOnly: true },
   { key: "light_lux", label: "Light", digits: 0, unit: "lx", maxOnly: true },
   { key: "uv_index", label: "UV index", digits: 0, unit: "" },
   { key: "dew_point_C", label: "Dew point", digits: 1, unit: "°C" },

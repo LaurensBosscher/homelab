@@ -593,8 +593,8 @@ export class RoomDO {
           packets_24h: packetTimes.length,
           dropped_24h: dropped,
           battery_low_packets: out.low_battery_packets || 0,
-          rssi: this.isPublic ? null : latest.rssi,
-          snr: this.isPublic ? null : latest.snr,
+          rssi: latest.rssi,
+          snr: latest.snr,
         },
         day: {
           tmin: out.day.tmin,
