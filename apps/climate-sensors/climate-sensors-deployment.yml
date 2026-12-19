@@ -153,9 +153,10 @@ spec:
         # RTL-SDR (868.3 MHz FSK) -> Vevor-7in1 decoder -> syslog UDP to the app on loopback.
         # The device comes from generic-device-plugin (devic.es/rtlsdr); no privileged mode.
         - name: rtl-433
-          # master, not 25.12: the Vevor-7in1 byte-offset fix (58c1e46c, Sep 2026)
-          # is not in any release yet. Digest-pinned so updates are Renovate-driven.
-          image: docker.io/hertzg/rtl_433@sha256:54e35ec079e9b86ef74fba1de5ea2f8fd0296b4af256f8b91497ef2889d0f8c4
+          # master build with the Vevor-7in1 byte-offset fix (58c1e46c, Sep 2026).
+          # Newer master digest 54e35ec (2026-12-19) decodes no Vevor-7in1 packets;
+          # keep 629d568 until verified. Renovate is disabled for this image.
+          image: docker.io/hertzg/rtl_433@sha256:629d568c1063cdf34f1ee142f6deb109cf41d1193a393ed2a453c691dc973494
           args:
             - -f
             - 868.3M

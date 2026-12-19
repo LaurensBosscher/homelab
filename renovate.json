@@ -110,6 +110,14 @@
     },
     {
       "matchPackageNames": [
+        "docker.io/hertzg/rtl_433",
+        "hertzg/rtl_433"
+      ],
+      "enabled": false,
+      "description": "Vevor-7in1 decoder regressed in newer master digest; update manually after verifying packets decode"
+    },
+    {
+      "matchPackageNames": [
         "lscr.io/linuxserver/qbittorrent"
       ],
       "allowedVersions": "/^v?[0-9]\\./",
