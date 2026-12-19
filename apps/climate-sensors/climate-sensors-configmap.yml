@@ -33,6 +33,9 @@ data:
     RTL_UDP_PORT = int(os.environ.get("RTL_UDP_PORT", "1514"))
     LOCATION_LAT = float(os.environ.get("LOCATION_LAT", "47.3983"))
     LOCATION_LON = float(os.environ.get("LOCATION_LON", "8.4478"))
+    SOLAR_MIN_LUX = int(os.environ.get("SOLAR_MIN_LUX", "1000"))
+    # Estimate: 3x AA alkaline (~2000-2500 mAh) with winter-limited solar assist.
+    BATTERY_LIFE_MONTHS = (12, 18)
     # "MAC=Name,MAC=Name". Names are per-MAC so the mapping survives sensor swaps.
     NAMES = {
         k.strip().upper(): v.strip()
@@ -88,6 +91,8 @@ data:
         if not parsed:
             return
         mac = device.address.upper()
+        if mac not in NAMES:
+            return
         received = time.time()
         with lock:
             entry = latest.setdefault(mac, {})
@@ -235,25 +240,38 @@ data:
         return b * g / (a - g)
 
 
-    def feels_like(t: float, wind_km_h: float, h: float) -> float:
+    def heat_index(t: float, h: float) -> float | None:
+        # NWS Rothfusz regression, defined for T >= 26.7 C (80 F).
+        if t < 26.7 or h <= 0:
+            return None
+        f = t * 9 / 5 + 32
+        hi = (
+            -42.379
+            + 2.04901523 * f
+            + 10.14333127 * h
+            - 0.22475541 * f * h
+            - 0.00683783 * f * f
+            - 0.05481717 * h * h
+            + 0.00122874 * f * f * h
+            + 0.00085282 * f * h * h
+            - 0.00000199 * f * f * h * h
+        )
+        if h < 13 and 80 <= f <= 112:
+            hi -= ((13 - h) / 4) * math.sqrt((17 - abs(f - 95)) / 17)
+        elif h > 85 and 80 <= f <= 87:
+            hi += ((h - 85) / 10) * ((87 - f) / 5)
+        return (hi - 32) * 5 / 9
+
+
+    def feels_like(t: float, wind_km_h: float, h: float) -> tuple[float, str]:
         if t <= 10 and wind_km_h >= 4.8:
             v = wind_km_h**0.16
-            return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v
-        if t >= 27 and h >= 40:
-            f = t * 9 / 5 + 32
-            hi = (
-                -42.379
-                + 2.04901523 * f
-                + 10.14333127 * h
-                - 0.22475541 * f * h
-                - 0.00683783 * f * f
-                - 0.05481717 * h * h
-                + 0.00122874 * f * f * h
-                + 0.00085282 * f * h * h
-                - 0.00000199 * f * f * h * h
-            )
-            return (hi - 32) * 5 / 9
-        return t
+            return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v, "wind chill"
+        if h >= 40:
+            hi = heat_index(t, h)
+            if hi is not None:
+                return hi, "heat index"
+        return t, "air temperature"
 
 
     def latest_rows() -> list[dict]:
@@ -309,6 +327,9 @@ data:
             rose[sector][cls] += 1
         t = row["temp"]
         h = row["humidity"] or 0
+        fl, fl_kind = feels_like(t, row["wind_avg"] or 0, h)
+        lux = row["lux"]
+        power_source = None if lux is None else ("solar" if lux >= SOLAR_MIN_LUX else "battery")
         return {
             "ts": row["ts"],
             "id": row["id"],
@@ -321,7 +342,12 @@ data:
             "uvi": row["uvi"],
             "light_lux": row["lux"],
             "battery_ok": row["battery_ok"],
-            "feels_like_C": feels_like(t, row["wind_avg"] or 0, h),
+            "power_source": power_source,
+            "solar_min_lux": SOLAR_MIN_LUX,
+            "battery_life_months": list(BATTERY_LIFE_MONTHS),
+            "feels_like_C": fl,
+            "feels_like_kind": fl_kind,
+            "heat_index_C": heat_index(t, h),
             "dew_point_C": dew_point(t, h) if h > 0 else None,
             "day": {
                 "tmin": day["tmin"],
@@ -411,7 +437,7 @@ data:
     .muted{color:var(--muted);font-size:.85rem}
     .hero{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}
     .temp{font-size:3.2rem;font-weight:600;line-height:1}
-    .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.6rem;margin-top:1rem}
+    .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.6rem;margin-top:1rem}
     .tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem}
     .tile .k{color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
     .tile .v{font-size:1.2rem;margin-top:.15rem}
@@ -439,20 +465,24 @@ data:
     </style></head><body>
     <header><h1>Climate</h1><span id="updated" class="muted"></span></header>
     <main>
-    <h2>Outdoors · Vevor 7-in-1</h2>
+    <h2>Outdoors · Vevor 7-in-1 <span id="o-id" class="muted" style="font-weight:400"></span></h2>
     <div id="outdoor-empty" class="muted">No outdoor readings yet.</div>
     <div id="outdoor" style="display:none">
       <div class="hero">
         <div class="temp" id="o-temp">–</div>
-        <div><div id="o-feels" class="muted"></div><div id="o-range" class="muted"></div></div>
+        <div><div id="o-range" class="muted"></div></div>
       </div>
       <div class="tiles">
+        <div class="tile"><div class="k">Feels like</div><div class="v" id="o-feels">–</div><div class="s" id="o-feels-sub"></div></div>
+        <div class="tile"><div class="k">Heat index</div><div class="v" id="o-heat">–</div><div class="s" id="o-heat-sub"></div></div>
+        <div class="tile"><div class="k">Dew point</div><div class="v" id="o-dew">–</div><div class="s" id="o-dew-sub"></div></div>
         <div class="tile"><div class="k">Humidity</div><div class="v" id="o-hum">–</div><div class="s" id="o-hum-day"></div></div>
         <div class="tile"><div class="k">Wind</div><div class="v" id="o-wind">–</div><div class="s" id="o-gust"></div></div>
         <div class="tile"><div class="k">Wind direction</div><div class="v" id="o-dir">–</div><div class="s">avg last 20 s</div></div>
         <div class="tile"><div class="k">Rain today</div><div class="v" id="o-rain">–</div><div class="s" id="o-rain-hour"></div></div>
         <div class="tile"><div class="k">UV index</div><div class="v" id="o-uv">–</div><div class="s" id="o-lux"></div></div>
-        <div class="tile"><div class="k">Station</div><div class="v" id="o-batt">–</div><div class="s" id="o-id"></div></div>
+        <div class="tile"><div class="k">Power</div><div class="v" id="o-power">–</div><div class="s" id="o-power-sub"></div></div>
+        <div class="tile"><div class="k">Battery</div><div class="v" id="o-battery">–</div><div class="s" id="o-battery-sub"></div></div>
       </div>
     </div>
     <h2>Radar</h2>
@@ -472,7 +502,8 @@ data:
     </div>
     <h2>Indoors</h2>
     <table id="indoor"><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>Last update</th><th>24 h temp</th><th>24 h humidity</th></tr></thead><tbody></tbody></table>
-    <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). Indoor sensors over BLE. Updates every minute.</p>
+    <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). Indoor sensors over BLE. Updates every minute.<br>
+    Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Battery life is an estimate for 3×AA alkalines with solar assist.</p>
     </main>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
@@ -512,8 +543,14 @@ data:
       $('outdoor-empty').style.display = o ? 'none' : '';
       if (o) {
         $('o-temp').textContent = f1(o.temp_C) + ' °C';
-        $('o-feels').textContent = 'Feels like ' + f1(o.feels_like_C) + ' °C · dew point ' + f1(o.dew_point_C) + ' °C';
         $('o-range').textContent = 'Today ' + f1(o.day.tmin) + ' – ' + f1(o.day.tmax) + ' °C';
+        $('o-feels').textContent = f1(o.feels_like_C) + ' °C';
+        $('o-feels-sub').textContent = o.feels_like_kind || '';
+        $('o-heat').textContent = o.heat_index_C == null ? 'n/a' : f1(o.heat_index_C) + ' °C';
+        $('o-heat-sub').textContent = o.heat_index_C == null ? 'only ≥ 27 °C' : 'heat index';
+        $('o-dew').textContent = f1(o.dew_point_C) + ' °C';
+        $('o-dew-sub').textContent = '';
+        $('o-id').textContent = '· ID ' + o.id;
         $('o-hum').textContent = (o.humidity == null ? '–' : o.humidity) + ' %';
         $('o-hum-day').textContent = 'today ' + (o.day.hmin ?? '–') + ' – ' + (o.day.hmax ?? '–') + ' %';
         $('o-wind').textContent = f1(o.wind_avg_km_h) + ' km/h';
@@ -523,8 +560,11 @@ data:
         $('o-rain-hour').textContent = 'last hour ' + f1(o.hour.rain_mm) + ' mm' + (o.last_rain_ts ? ' · last ' + fmtAgo(o.last_rain_ts) : '');
         $('o-uv').textContent = o.uvi == null ? '–' : Math.round(o.uvi);
         $('o-lux').textContent = (o.light_lux == null ? '–' : Number(o.light_lux).toLocaleString()) + ' lx';
-        $('o-batt').textContent = o.battery_ok === 0 ? 'Low battery' : 'OK';
-        $('o-id').textContent = 'ID ' + o.id;
+        $('o-power').textContent = o.power_source === 'solar' ? 'Solar (est.)' : o.power_source === 'battery' ? 'Battery (est.)' : '–';
+        $('o-power-sub').textContent = o.light_lux == null ? '' : 'est. from ' + Number(o.light_lux).toLocaleString() + ' lx';
+        $('o-battery').textContent = o.battery_ok === 0 ? 'Replace now' : 'OK';
+        const life = o.battery_life_months || [12, 18];
+        $('o-battery-sub').textContent = o.battery_ok === 0 ? 'station reports low' : 'est. ' + life[0] + '–' + life[1] + ' months';
         windRose($('g-rose'), o.wind_rose);
       }
       renderIndoor(d.indoor || []);
@@ -702,32 +742,82 @@ data:
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 7, maxNativeZoom: 7, className: 'basemap', attribution: '&copy; OpenStreetMap contributors'}).addTo(map);
       L.circleMarker([LOC.lat, LOC.lon], {radius: 5, color: '#fff', weight: 1.5, fillColor: '#4fa3ff', fillOpacity: 1}).addTo(map).bindTooltip('Weather station');
       const slider = $('radar-slider'), timeEl = $('radar-time'), btn = $('radar-play');
-      let frames = [], layers = [], idx = 0, playing = true, timer = null;
-      function show(i) {
-        if (!layers.length) return;
-        layers[idx].remove();
-        idx = i;
-        layers[idx].addTo(map);
+      // Keep every frame's tile layer attached at opacity 0 and only toggle opacity after
+      // its tiles are loaded. This avoids the blank flash from remove()/addTo() and lets
+      // a 5-minute refresh keep the old frame on screen until the new one is ready.
+      let frames = [], layers = new Map(), current = new Set(), visible = null, wanted = null;
+      let idx = 0, playing = true, timer = null, loading = false, host = '';
+      const fmtRadar = t => new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+      function removeLayer(key) {
+        const rec = layers.get(key);
+        if (!rec) return;
+        rec.layer.remove();
+        layers.delete(key);
+        if (visible === key) visible = null;
+      }
+      function reveal(key) {
+        const rec = layers.get(key);
+        if (!rec) return;
+        if (!rec.loaded && visible !== key) return;
+        for (const [k, r] of layers) if (k !== key) r.layer.setOpacity(0);
+        rec.layer.setOpacity(0.65);
+        visible = key;
+        for (const k of [...layers.keys()]) if (!current.has(k)) removeLayer(k);
+      }
+      function select(i) {
+        if (!frames.length) return;
+        idx = Math.max(0, Math.min(i, frames.length - 1));
+        const f = frames[idx];
+        wanted = f.path;
         slider.value = idx;
-        timeEl.textContent = new Date(frames[idx].time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+        timeEl.textContent = fmtRadar(f.time);
+        reveal(wanted);
+      }
+      function makeLayer(f) {
+        const layer = L.tileLayer(`${host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {tileSize: 256, opacity: 0, maxNativeZoom: 7, maxZoom: 7, zIndex: 10});
+        const rec = {layer, loaded: false};
+        layer.on('load', () => {
+          rec.loaded = true;
+          if (wanted === f.path) reveal(f.path);
+        });
+        layer.addTo(map);
+        return rec;
       }
       function setPlaying(p) { playing = p; btn.textContent = p ? '❚❚' : '▶'; }
       btn.onclick = () => setPlaying(!playing);
-      slider.oninput = e => { setPlaying(false); show(+e.target.value); };
+      slider.oninput = e => { setPlaying(false); select(+e.target.value); };
       function load() {
+        if (loading) return;
+        loading = true;
         fetch('https://api.rainviewer.com/public/weather-maps.json').then(r => r.json()).then(j => {
           if (!j.radar || !j.radar.past || !j.radar.past.length) throw new Error('no frames');
-          if (layers.length) { layers[idx].remove(); layers = []; }
+          const prevTime = frames[idx] ? frames[idx].time : null;
+          const wasPlaying = playing;
+          if (j.host !== host) {
+            for (const k of [...layers.keys()]) removeLayer(k);
+            host = j.host;
+          }
           frames = j.radar.past;
-          layers = frames.map(f => L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {tileSize: 256, opacity: 0.65, maxNativeZoom: 7, maxZoom: 7, zIndex: 10}));
-          idx = frames.length - 1;
-          layers[idx].addTo(map);
+          current = new Set(frames.map(f => f.path));
+          for (const f of frames) {
+            if (!layers.has(f.path)) layers.set(f.path, makeLayer(f));
+          }
+          // Drop frames RainViewer aged out, keeping the visible one until the new one loads.
+          for (const k of [...layers.keys()]) {
+            if (!current.has(k) && k !== visible) removeLayer(k);
+          }
           slider.max = frames.length - 1;
-          slider.value = idx;
-          timeEl.textContent = new Date(frames[idx].time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
-          if (!timer) timer = setInterval(() => { if (playing && layers.length) show((idx + 1) % frames.length); }, 700);
-        }).catch(() => { if (!layers.length) timeEl.textContent = 'Radar unavailable'; });
+          if (!wasPlaying && prevTime !== null) {
+            let target = frames.length - 1, bd = Infinity;
+            frames.forEach((f, i) => { const dd = Math.abs(f.time - prevTime); if (dd < bd) { bd = dd; target = i; } });
+            select(target);
+          } else {
+            select(frames.length - 1);
+          }
+        }).catch(() => { if (!layers.size) timeEl.textContent = 'Radar unavailable'; })
+          .finally(() => { loading = false; });
       }
+      if (!timer) timer = setInterval(() => { if (playing && frames.length) select((idx + 1) % frames.length); }, 700);
       load();
       setInterval(load, 300000);
     }

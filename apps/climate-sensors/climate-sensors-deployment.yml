@@ -97,10 +97,9 @@ spec:
               value: "47.3983"
             - name: LOCATION_LON
               value: "8.4478"
-            # Assignment from RSSI on 2026-12-13: strongest-signal sensor is the Living Room.
-            # Swap these names if the rooms are the other way round.
+            # Only listed MACs are recorded and shown. Bed Room sensor removed (no signal).
             - name: SENSOR_NAMES
-              value: "E7:2E:00:81:24:34=Living Room,E7:2E:00:40:50:C4=Bed Room"
+              value: "E7:2E:00:81:24:34=Living Room"
           volumeMounts:
             - name: script
               mountPath: /app
