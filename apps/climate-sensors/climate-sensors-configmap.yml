@@ -28,6 +28,7 @@ data:
     DB_PATH = os.environ.get("DB_PATH", "/data/readings.db")
     PORT = int(os.environ.get("PORT", "8097"))
     WRITE_INTERVAL = int(os.environ.get("WRITE_INTERVAL", "60"))
+    # 0 = keep everything.
     RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "90"))
     RTL_UDP_PORT = int(os.environ.get("RTL_UDP_PORT", "1514"))
     LOCATION_LAT = float(os.environ.get("LOCATION_LAT", "47.3769"))
@@ -151,13 +152,14 @@ data:
             for mac, e in latest.items():
                 if e.pop("dirty", False) and "temp" in e:
                     rows.append((int(e["temp_seen"]), mac, NAMES.get(mac, mac), e["temp"], e.get("humidity"), e.get("battery"), e.get("rssi")))
-        cutoff = now - RETENTION_DAYS * 86400
         conn = db_connect()
         with conn:
             if rows:
                 conn.executemany("INSERT INTO readings VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
-            conn.execute("DELETE FROM readings WHERE ts < ?", (cutoff,))
-            conn.execute("DELETE FROM outdoor WHERE ts < ?", (cutoff,))
+            if RETENTION_DAYS > 0:
+                cutoff = now - RETENTION_DAYS * 86400
+                conn.execute("DELETE FROM readings WHERE ts < ?", (cutoff,))
+                conn.execute("DELETE FROM outdoor WHERE ts < ?", (cutoff,))
         conn.close()
 
 
@@ -337,7 +339,7 @@ data:
 
 
     def history(hours: int) -> dict:
-        hours = max(1, min(hours, RETENTION_DAYS * 24))
+        hours = max(1, hours if RETENTION_DAYS <= 0 else min(hours, RETENTION_DAYS * 24))
         now = int(time.time())
         since = now - hours * 3600
         bucket = 300 if hours <= 24 else 900 if hours <= 168 else 3600
