@@ -34,6 +34,16 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-fund --no-audit
 
+      - name: Check Cloudflare credentials
+        run: |
+          echo "account=$CLOUDFLARE_ACCOUNT_ID"
+          curl -sS --max-time 20 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database" \
+            | python3 -c 'import json,sys; j=json.load(sys.stdin); print({"success":j.get("success"),"errors":j.get("errors"),"count":len(j.get("result") or [])})'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Apply D1 migrations
         run: npm run migrate
         env:
