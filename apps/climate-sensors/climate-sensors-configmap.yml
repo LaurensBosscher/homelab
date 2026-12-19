@@ -300,10 +300,18 @@ data:
         return (hi - 32) * 5 / 9
 
 
+    def wind_chill(t: float, wind_km_h: float) -> float | None:
+        # NWS wind chill, defined for T <= 10 C and wind >= 4.8 km/h.
+        if t > 10 or wind_km_h < 4.8:
+            return None
+        v = wind_km_h**0.16
+        return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v
+
+
     def feels_like(t: float, wind_km_h: float, h: float) -> tuple[float, str]:
-        if t <= 10 and wind_km_h >= 4.8:
-            v = wind_km_h**0.16
-            return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v, "wind chill"
+        wc = wind_chill(t, wind_km_h)
+        if wc is not None:
+            return wc, "wind chill"
         if h >= 40:
             hi = heat_index(t, h)
             if hi is not None:
@@ -525,6 +533,7 @@ data:
             "battery_estimate": battery,
             "feels_like_C": fl,
             "feels_like_kind": fl_kind,
+            "wind_chill_C": wind_chill(t, row["wind_avg"] or 0),
             "heat_index_C": heat_index(t, h),
             "dew_point_C": dew_point(t, h) if h > 0 else None,
             "rain": rain,
@@ -593,6 +602,7 @@ data:
                     "uvi": r["uvi"],
                     "wind_dir": wd,
                     "feels_like": feels_like(temp, r["wind_avg"] or 0, hum or 0)[0] if temp is not None else None,
+                    "wind_chill": wind_chill(temp, r["wind_avg"] or 0) if temp is not None else None,
                     "dew_point": dew_point(temp, hum) if temp is not None and hum else None,
                     "heat_index": heat_index(temp, hum) if temp is not None and hum else None,
                 }
@@ -663,6 +673,7 @@ data:
       </div>
       <div class="tiles">
         <div class="tile"><div class="k">Feels like</div><div class="v" id="o-feels">–</div><div class="s" id="o-feels-sub"></div></div>
+        <div class="tile"><div class="k">Wind chill</div><div class="v" id="o-windchill">–</div><div class="s" id="o-windchill-sub"></div></div>
         <div class="tile"><div class="k">Heat index</div><div class="v" id="o-heat">–</div><div class="s" id="o-heat-sub"></div></div>
         <div class="tile"><div class="k">Dew point</div><div class="v" id="o-dew">–</div><div class="s" id="o-dew-sub"></div></div>
         <div class="tile"><div class="k">Humidity</div><div class="v" id="o-hum">–</div><div class="s" id="o-hum-day"></div></div>
@@ -673,7 +684,13 @@ data:
         <div class="tile"><div class="k">UV index</div><div class="v" id="o-uv">–</div><div class="s" id="o-lux"></div></div>
         <div class="tile"><div class="k">Power</div><div class="v" id="o-power">–</div><div class="s" id="o-power-sub"></div></div>
         <div class="tile"><div class="k">Battery</div><div class="v" id="o-battery">–</div><div class="s" id="o-battery-sub"></div></div>
-        <div class="tile"><div class="k">Station</div><div class="v" id="o-health">–</div><div class="s" id="o-health-sub"></div><div class="s" id="o-health-sub2"></div></div>
+      </div>
+      <div class="astro" style="margin-top:.6rem">
+        <div><div class="k">Last packet</div><div class="v" id="o-health">–</div></div>
+        <div><div class="k">Interval</div><div class="v" id="o-health-interval">–</div></div>
+        <div><div class="k">Missed 24h</div><div class="v" id="o-health-missed">–</div></div>
+        <div><div class="k">RSSI</div><div class="v" id="o-health-rssi">–</div></div>
+        <div><div class="k">SNR</div><div class="v" id="o-health-snr">–</div></div>
       </div>
     </div>
     <h2>Astronomy</h2>
@@ -745,6 +762,8 @@ data:
         $('o-range').textContent = 'Today ' + f1(o.day.tmin) + ' – ' + f1(o.day.tmax) + ' °C';
         $('o-feels').textContent = f1(o.feels_like_C) + ' °C';
         $('o-feels-sub').textContent = o.feels_like_kind || '';
+        $('o-windchill').textContent = o.wind_chill_C == null ? 'n/a' : f1(o.wind_chill_C) + ' °C';
+        $('o-windchill-sub').textContent = o.wind_chill_C == null ? 'needs ≤10 °C & wind ≥5 km/h' : 'wind chill';
         $('o-heat').textContent = o.heat_index_C == null ? 'n/a' : f1(o.heat_index_C) + ' °C';
         $('o-heat-sub').textContent = o.heat_index_C == null ? 'only ≥ 27 °C' : 'heat index';
         $('o-dew').textContent = f1(o.dew_point_C) + ' °C';
@@ -772,10 +791,10 @@ data:
           ? `elapsed ${be.elapsed_days} d · solar ${be.solar_hours} h (${Math.round(be.solar_fraction * 100)}%)` : '';
         const hs = o.health || {};
         $('o-health').textContent = hs.age_s == null ? '–' : hs.age_s < 60 ? hs.age_s + ' s ago' : Math.round(hs.age_s / 60) + ' min ago';
-        $('o-health-sub').textContent = 'every ' + (hs.interval_s || 20) + ' s'
-          + (hs.dropped_24h == null ? '' : ' · ' + hs.dropped_24h + ' missed/24h');
-        $('o-health-sub2').textContent = 'RSSI ' + (hs.rssi == null ? '–' : Number(hs.rssi).toFixed(1) + ' dB')
-          + ' · SNR ' + (hs.snr == null ? '–' : Number(hs.snr).toFixed(1) + ' dB');
+        $('o-health-interval').textContent = (hs.interval_s || 20) + ' s';
+        $('o-health-missed').textContent = hs.dropped_24h == null ? '–' : String(hs.dropped_24h);
+        $('o-health-rssi').textContent = hs.rssi == null ? '–' : Number(hs.rssi).toFixed(1) + ' dB';
+        $('o-health-snr').textContent = hs.snr == null ? '–' : Number(hs.snr).toFixed(1) + ' dB';
         windRose($('g-rose'), o.wind_rose);
       }
       const a = d.astronomy;
