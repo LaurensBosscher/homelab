@@ -382,6 +382,10 @@ export class RoomDO {
       await this.seedSolar(state);
       this.saveState(state);
     }
+    if ((state.archiveVersion || 0) < 2) {
+      state.lastArchiveDay = null;
+      state.archiveVersion = 2;
+    }
     this.state = state;
     this.migrateBuckets();
     const alarm = await this.ctx.storage.getAlarm();
@@ -933,6 +937,10 @@ export class RoomDO {
     await this.ready;
     const now = Math.floor(Date.now() / 1000);
     const state = this.state;
+    if ((state.archiveVersion || 0) < 2) {
+      state.lastArchiveDay = null;
+      state.archiveVersion = 2;
+    }
     const starts = ensurePeriods(state, now);
     const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
     let changed = false;
