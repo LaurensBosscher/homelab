@@ -281,9 +281,9 @@ data:
           - "[STATUS] == 200"
           - "[RESPONSE_TIME] < 2500"
 
-      - name: climate-sensors
-        group: cluster
-        url: "http://climate-sensors.climate-sensors.svc.cluster.local:8097/healthz"
+      - name: weather-site
+        group: external
+        url: "https://weather.bosscher.ch/api/summary"
         interval: 5m
         conditions:
           - "[STATUS] == 200"

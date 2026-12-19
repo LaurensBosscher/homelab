@@ -1,0 +1,36 @@
+name = "weather"
+account_id = "1ce5b40c4616a803216dff853ef6bc81"
+compatibility_date = "2026-12-19"
+main = "src/index.js"
+workers_dev = false
+
+assets = { directory = "./public", binding = "ASSETS", not_found_handling = "404-page", run_worker_first = ["/api/*", "/ws"] }
+
+[[routes]]
+pattern = "weather.bosscher.ch"
+custom_domain = true
+
+[[routes]]
+pattern = "climate.bosscher.ch"
+custom_domain = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "weather"
+database_id = "6b2239fd-aa70-4935-bcb1-7712e0b6b207"
+migrations_dir = "migrations"
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "RoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDO"]
+
+[vars]
+PUBLIC_LOCATION_LAT = "47.3983"
+PUBLIC_LOCATION_LON = "8.4478"
+PUBLIC_HOST = "weather.bosscher.ch"
+STATION_LIVE_TS = "2026-12-18T18:21:00+01:00"
+SOLAR_MIN_LUX = "1000"

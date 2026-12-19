@@ -1,0 +1,18 @@
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: climate-sensors-ingest
+  namespace: climate-sensors
+spec:
+  encryptedData:
+    INGEST_SECRET: AgCVuDRNqT21bQ2EF/TCjbs8N5IHlypkKuHw6/yFw/AXioO9r9Mc3bzqM25ikcJyowpexYRkc+2rP5M36z0Y7dHH2w2CZ7lRmmxSpR/QtnK+XrBNjUacg+1BcoCf7E+WFOt2YT9hUDuqNuNQ9MGwLIqDRIux9QTXT0nJsAY/JjfhmYSOmEi9RtblaBHYicLaRu/F1rZybk6AdPcyfM27/h8nXUMrzwRr1e7qo2iFpXVPIuAdATvHknAvekOWzZRmw5/Qo3FETXbe1Rc9RojIDzX8REpbnYo9urGK+kgsdZoLD6ctIfj4U7c/8HXuY6bOf6Yi4rSQsuIof0O2sAGcFRj/nJefUa7mqEjhXucowF5kL+BKV9S/9weT7k9DEKll/Ts3+0hWdn7SyThOYYEqFN2G17/ZBuVS4SWsqVmOJQ931xOLBNKI0s3Tq0tJofNRXi6ljK/TW944TTll7K70JG7b9THXXMoKJzAvIlxSdIP9F2sBmAtDaVdbsCdGNCfHIrpx8apLlC+1wa1D65QOtfxq2sKCGRW5p6DB2XG9xsxvYyNUTgYcAm2bfLbaxzSc+DaFJKmY9rDIm4KgeLnd80EeU6iSIpUwSrQKf8YICoV2077fEpCcZb+mQ83AJrDjy6wbLLowz22jPMXZLAyrmv45RaJ6ewpiAILWW+mpRZ8TPuYAVzjgUlKH0rfuXG9yLo7cDHZ5CgbUQ7jp4PxS/ekCx5b4U3m+pamHvnT+zLHAw4XmAp6gyQCoL0AZGS2RnjdZDVbX3ZuI4FXGxzpm4YPT
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: cloudflare-ingest
+        app.kubernetes.io/name: climate-sensors
+        app.kubernetes.io/part-of: homelab
+      name: climate-sensors-ingest
+      namespace: climate-sensors
+    type: Opaque

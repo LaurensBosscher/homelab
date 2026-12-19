@@ -1,0 +1,873 @@
+import {
+  BATTERY_ONLY_DAYS,
+  PACKET_INTERVAL_S,
+  RAIN_EVENT_GAP_S,
+  SOLAR_FUTURE_CAP,
+  TZ,
+  dewPoint,
+  feelsLike,
+  heatIndex,
+  jsonResponse,
+  localDayKey,
+  parseIsoSeconds,
+  periodStarts,
+  round,
+  windChill,
+} from "./util.js";
+
+const ALARM_INTERVAL_MS = 60_000;
+const ASTRO_REFRESH_S = 1800;
+const HIST_RES = { 1: 60, 6: 120, 24: 300, 168: 900, 720: 3600 };
+const RESOLUTIONS = [
+  { res: 60, maxAge: 3 * 3600 },
+  { res: 120, maxAge: 9 * 3600 },
+  { res: 300, maxAge: 27 * 3600 },
+  { res: 900, maxAge: 8 * 86400 },
+  { res: 3600, maxAge: 32 * 86400 },
+];
+const PERIODS = ["day", "wtd", "mtd", "ytd"];
+const EXTREMA_METRICS = [
+  "temp_C",
+  "humidity_pct",
+  "wind_avg_km_h",
+  "wind_gust_km_h",
+  "light_lux",
+  "uv_index",
+  "dew_point_C",
+];
+
+function freshPeriod(key, start) {
+  return { key, start, values: {} };
+}
+
+function newState() {
+  return {
+    seeded: false,
+    stationLiveTs: null,
+    solarSeedMaxSeq: 0,
+    solarSamplesTotal: 0,
+    liveCursor: 0,
+    bucketCursor: 0,
+    historyVersion: 0,
+    periods: {},
+    outdoor: {
+      latest: null,
+      day: {
+        key: null,
+        tmin: null,
+        tmax: null,
+        hmin: null,
+        hmax: null,
+        rain_mm: 0,
+        gust_max: null,
+      },
+      rainTips: [],
+      packetTimes: [],
+      windSamples: [],
+      gustSamples: [],
+      battery: null,
+    },
+    indoor: {},
+    astro: null,
+    astroFailedTs: 0,
+  };
+}
+
+function ensurePeriods(state, now) {
+  const current = periodStarts(now);
+  state.periods ||= {};
+  for (const key of PERIODS) {
+    const cur = current[key];
+    if (!state.periods[key] || state.periods[key].key !== cur.key) {
+      state.periods[key] = freshPeriod(cur.key, cur.start);
+    } else {
+      state.periods[key].start = cur.start;
+    }
+  }
+  if (state.outdoor.day.key !== current.day.key) {
+    state.outdoor.day = {
+      key: current.day.key,
+      tmin: null,
+      tmax: null,
+      hmin: null,
+      hmax: null,
+      rain_mm: 0,
+      gust_max: null,
+    };
+  }
+  return current;
+}
+
+function pruneState(state, now) {
+  const out = state.outdoor;
+  const active = (ts, age) => typeof ts === "number" && ts >= now - age;
+  out.packetTimes = out.packetTimes.filter((ts) => active(ts, 86400));
+  out.windSamples = out.windSamples.filter((s) => active(s[0], 86400));
+  out.gustSamples = out.gustSamples.filter((s) => active(s[0], 3600));
+  out.rainTips = out.rainTips.filter((s) => active(s[0], 30 * 86400));
+  for (const [mac, row] of Object.entries(state.indoor || {})) {
+    row.samples = (row.samples || []).filter((s) => active(s[0], 86400));
+    if (!row.samples.length && !row.ts) delete state.indoor[mac];
+  }
+}
+
+function applyExtrema(state, data, ts, starts) {
+  const values = {
+    temp_C: data.temp_C,
+    humidity_pct: data.humidity,
+    wind_avg_km_h: data.wind_avg_km_h,
+    wind_gust_km_h: data.wind_gust_km_h,
+    light_lux: data.light_lux,
+    uv_index: data.uvi,
+    dew_point_C: data.dew_point_C ?? dewPoint(data.temp_C, data.humidity),
+  };
+  for (const metric of EXTREMA_METRICS) {
+    const v = values[metric];
+    if (v == null || !Number.isFinite(Number(v))) continue;
+    const num = Number(v);
+    for (const p of PERIODS) {
+      if (ts < starts[p].start) continue;
+      const store = (state.periods[p].values[metric] ||= {});
+      if (metric !== "wind_gust_km_h") {
+        if (!store.min || num < store.min[0]) store.min = [num, ts];
+      }
+      if (!store.max || num > store.max[0]) store.max = [num, ts];
+    }
+  }
+}
+
+function ensureBattery(state, now, solarMinLux) {
+  const liveTs = state.stationLiveTs;
+  if (!liveTs) {
+    state.outdoor.battery = null;
+    return;
+  }
+  const day = localDayKey(now);
+  const existing = state.outdoor.battery;
+  if (existing && existing.day === day) return;
+  const elapsedS = Math.max(now - liveTs, 60);
+  const solarS = Math.min(elapsedS, (state.solarSamplesTotal || 0) * PACKET_INTERVAL_S);
+  const solarFraction = solarS / elapsedS;
+  const elapsedDays = elapsedS / 86400;
+  const batteryDaysUsed = Math.max(0, (elapsedS - solarS) / 86400);
+  const futureSolar = Math.min(Math.max(solarFraction, 0), SOLAR_FUTURE_CAP);
+  const remLow = Math.max(0, BATTERY_ONLY_DAYS[0] - batteryDaysUsed);
+  const remHigh = Math.max(0, BATTERY_ONLY_DAYS[1] - batteryDaysUsed);
+  state.outdoor.battery = {
+    day,
+    ts: now,
+    elapsed_days: round(elapsedDays, 2),
+    solar_hours: round(solarS / 3600, 2),
+    solar_fraction: round(solarFraction, 4),
+    battery_days_used: round(batteryDaysUsed, 2),
+    remaining_low_days: Math.round(remLow / (1 - futureSolar)),
+    remaining_high_days: Math.round(remHigh / (1 - futureSolar)),
+    total_low_days: Math.round(BATTERY_ONLY_DAYS[0] / (1 - futureSolar)),
+    total_high_days: Math.round(BATTERY_ONLY_DAYS[1] / (1 - futureSolar)),
+    solar_min_lux: solarMinLux,
+  };
+}
+
+function applyIndoorEvent(state, event, now) {
+  const d = event.data;
+  const mac = String(d.mac || "unknown").toUpperCase();
+  const ts = event.observed_at;
+  const row = (state.indoor[mac] ||= { mac, name: d.name || mac, samples: [] });
+  if (d.name) row.name = d.name;
+  row.temp_C = d.temp_C ?? d.temp ?? null;
+  row.humidity = d.humidity ?? null;
+  row.battery = d.battery ?? null;
+  row.rssi = d.rssi ?? null;
+  row.ts = ts;
+  if (row.temp_C != null || row.humidity != null) {
+    row.samples.push([ts, row.temp_C, row.humidity]);
+  }
+  row.samples = row.samples.filter((s) => s[0] >= now - 86400);
+}
+
+function applyOutdoorEvent(state, event, starts, now, solarMinLux, liveTs) {
+  const d = event.data;
+  const ts = event.observed_at;
+  const out = state.outdoor;
+  if (!out.latest || ts >= out.latest.ts) {
+    out.latest = {
+      ts,
+      id: d.id ?? null,
+      temp_C: d.temp_C ?? null,
+      humidity: d.humidity ?? null,
+      wind_avg_km_h: d.wind_avg_km_h ?? null,
+      wind_gust_km_h: d.wind_gust_km_h ?? null,
+      wind_dir_deg: d.wind_dir_deg ?? null,
+      rain_mm: d.rain_mm ?? null,
+      rain_delta: d.rain_delta ?? 0,
+      uvi: d.uvi ?? null,
+      light_lux: d.light_lux ?? null,
+      battery_ok: d.battery_ok ?? null,
+      rssi: d.rssi ?? null,
+      snr: d.snr ?? null,
+    };
+  }
+  if (ts >= starts.day.start) {
+    const day = out.day;
+    if (d.temp_C != null) {
+      day.tmin = day.tmin == null ? d.temp_C : Math.min(day.tmin, d.temp_C);
+      day.tmax = day.tmax == null ? d.temp_C : Math.max(day.tmax, d.temp_C);
+    }
+    if (d.humidity != null) {
+      day.hmin = day.hmin == null ? d.humidity : Math.min(day.hmin, d.humidity);
+      day.hmax = day.hmax == null ? d.humidity : Math.max(day.hmax, d.humidity);
+    }
+    if (d.rain_delta != null) day.rain_mm += d.rain_delta;
+    if (d.wind_gust_km_h != null) {
+      day.gust_max = day.gust_max == null ? d.wind_gust_km_h : Math.max(day.gust_max, d.wind_gust_km_h);
+    }
+  }
+  applyExtrema(state, d, ts, starts);
+  if (d.rain_delta > 0) out.rainTips.push([ts, d.rain_delta]);
+  out.packetTimes.push(ts);
+  if (d.wind_dir_deg != null) {
+    const wd = ((Number(d.wind_dir_deg) % 360) + 360) % 360;
+    const sector = Math.floor((wd + 11.25) / 22.5) % 16;
+    const sp = Number(d.wind_avg_km_h) || 0;
+    const cls = sp < 2 ? 0 : sp < 5 ? 1 : sp < 10 ? 2 : 3;
+    out.windSamples.push([ts, sector, cls]);
+  }
+  if (d.wind_gust_km_h != null) out.gustSamples.push([ts, Number(d.wind_gust_km_h)]);
+  const lux = d.light_lux;
+  if (
+    lux != null &&
+    Number(lux) >= solarMinLux &&
+    event.seq > (state.solarSeedMaxSeq || 0) &&
+    (!liveTs || ts >= liveTs)
+  ) {
+    state.solarSamplesTotal = (state.solarSamplesTotal || 0) + 1;
+  }
+}
+
+function rainSummary(state, now) {
+  const tips = state.outdoor.rainTips;
+  let rate10 = 0;
+  let sum24 = 0;
+  for (const [ts, delta] of tips) {
+    if (ts >= now - 600) rate10 += delta;
+    if (ts >= now - 86400) sum24 += delta;
+  }
+  const sorted = [...tips].sort((a, b) => b[0] - a[0]);
+  let eventMm = 0;
+  let eventStart = null;
+  let eventEnd = null;
+  let prevTs = null;
+  for (const [ts, delta] of sorted) {
+    if (prevTs != null && prevTs - ts > RAIN_EVENT_GAP_S) break;
+    eventMm += delta || 0;
+    prevTs = ts;
+    eventEnd ??= ts;
+    eventStart = ts;
+  }
+  let lastRainTs = null;
+  for (const [ts] of tips) if (lastRainTs == null || ts > lastRainTs) lastRainTs = ts;
+  return {
+    rate_mm_h: round((rate10 * 3600) / 600, 2),
+    last_24h_mm: round(sum24, 2),
+    last_event_mm: round(eventMm, 2),
+    last_event_start_ts: eventStart,
+    last_event_end_ts: eventEnd,
+    last_rain_ts: lastRainTs,
+  };
+}
+
+function buildIndoorRows(state, now) {
+  const rows = [];
+  for (const row of Object.values(state.indoor || {})) {
+    const samples = (row.samples || []).filter((s) => s[0] >= now - 86400);
+    const temps = samples.map((s) => s[1]).filter((v) => v != null);
+    const hums = samples.map((s) => s[2]).filter((v) => v != null);
+    rows.push({
+      mac: row.mac,
+      name: row.name || row.mac,
+      temp: row.temp_C ?? null,
+      humidity: row.humidity ?? null,
+      battery: row.battery ?? null,
+      rssi: row.rssi ?? null,
+      ts: row.ts ?? null,
+      temp_min: temps.length ? Math.min(...temps) : null,
+      temp_max: temps.length ? Math.max(...temps) : null,
+      hum_min: hums.length ? Math.min(...hums) : null,
+      hum_max: hums.length ? Math.max(...hums) : null,
+    });
+  }
+  rows.sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
+  return rows;
+}
+
+function buildExtrema(state, now) {
+  const periods = {};
+  for (const p of PERIODS) {
+    const src = state.periods[p] || { key: "", start: now, values: {} };
+    periods[p] = {
+      key: src.key,
+      start: src.start,
+      values: src.values,
+    };
+  }
+  return { tz: TZ, as_of: now, periods };
+}
+
+export class RoomDO {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.isPublic = ctx.id.name === "public";
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+    this.sql.exec(
+      `CREATE TABLE IF NOT EXISTS buckets (
+        res INTEGER NOT NULL,
+        ts INTEGER NOT NULL,
+        mac TEXT NOT NULL,
+        n INTEGER NOT NULL,
+        temp_sum REAL NOT NULL DEFAULT 0,
+        hum_sum REAL NOT NULL DEFAULT 0,
+        wind_avg_sum REAL NOT NULL DEFAULT 0,
+        wind_gust_max REAL,
+        rain_sum REAL NOT NULL DEFAULT 0,
+        lux_sum REAL NOT NULL DEFAULT 0,
+        uvi_max REAL,
+        sin_sum REAL NOT NULL DEFAULT 0,
+        cos_sum REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY (res, ts, mac)
+      )`
+    );
+    this.ready = ctx.blockConcurrencyWhile(async () => {
+      await this.initialize();
+    });
+  }
+
+  async initialize() {
+    let state = this.loadState();
+    if (!state) {
+      state = newState();
+      state.stationLiveTs = parseIsoSeconds(this.env.STATION_LIVE_TS);
+      await this.seedSolar(state);
+      this.saveState(state);
+    }
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null) await this.ctx.storage.setAlarm(Date.now() + ALARM_INTERVAL_MS);
+  }
+
+  async seedSolar(state) {
+    const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
+    const liveTs = state.stationLiveTs;
+    try {
+      const where = this.isPublic ? "WHERE visibility = 'public'" : "";
+      const sql = `SELECT COALESCE(MAX(seq), 0) AS max_seq,
+                          MIN(observed_at) AS min_obs,
+                          SUM(CASE WHEN source = 'outdoor'
+                                    AND observed_at >= ?1
+                                    AND CAST(json_extract(payload, '$.light_lux') AS REAL) >= ?2
+                                   THEN 1 ELSE 0 END) AS solar
+                   FROM events ${where}`;
+      const row = await this.env.DB.prepare(sql).bind(liveTs ?? 0, solarMin).first();
+      state.solarSeedMaxSeq = row?.max_seq || 0;
+      state.solarSamplesTotal = row?.solar || 0;
+      if (!state.stationLiveTs && row?.min_obs) state.stationLiveTs = row.min_obs;
+    } catch (err) {
+      console.error("solar seed failed", String(err));
+      state.solarSeedMaxSeq = 0;
+      state.solarSamplesTotal = 0;
+    }
+    state.seeded = true;
+  }
+
+  loadState() {
+    const rows = this.sql.exec("SELECT v FROM kv WHERE k = 'state'").toArray();
+    if (!rows.length) return null;
+    try {
+      return JSON.parse(rows[0].v);
+    } catch {
+      return null;
+    }
+  }
+
+  saveState(state) {
+    this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES ('state', ?)", JSON.stringify(state));
+  }
+
+  getKv(key) {
+    const rows = this.sql.exec("SELECT v FROM kv WHERE k = ?", key).toArray();
+    if (!rows.length) return null;
+    try {
+      return JSON.parse(rows[0].v);
+    } catch {
+      return null;
+    }
+  }
+
+  putKv(key, value) {
+    this.sql.exec("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", key, JSON.stringify(value));
+  }
+
+  async ensureAstronomy(state, now) {
+    if (state.astro && now - state.astro.updated_ts < ASTRO_REFRESH_S) return false;
+    if (state.astroFailedTs && now - state.astroFailedTs < 300) return false;
+    const env = this.env;
+    const lat = this.isPublic
+      ? env.PUBLIC_LOCATION_LAT
+      : env.PRIVATE_LOCATION_LAT || env.PUBLIC_LOCATION_LAT;
+    const lon = this.isPublic
+      ? env.PUBLIC_LOCATION_LON
+      : env.PRIVATE_LOCATION_LON || env.PUBLIC_LOCATION_LON;
+    const url =
+      "https://api.open-meteo.com/v1/forecast" +
+      `?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
+      "&current=uv_index,shortwave_radiation,weather_code" +
+      "&daily=sunrise,sunset,daylight_duration,uv_index_max" +
+      "&timezone=Europe%2FZurich&forecast_days=1";
+    try {
+      const resp = await fetch(url, { headers: { "user-agent": "bosscher-weather-worker" } });
+      if (!resp.ok) throw new Error(`open-meteo ${resp.status}`);
+      const j = await resp.json();
+      const cur = j.current || {};
+      const daily = j.daily || {};
+      const first = (k) => (Array.isArray(daily[k]) ? daily[k][0] ?? null : null);
+      const hhm = (v) => {
+        if (!v) return null;
+        const m = /T(\d\d:\d\d)/.exec(String(v));
+        return m ? m[1] : String(v).slice(0, 5);
+      };
+      const daylight = first("daylight_duration");
+      state.astro = {
+        sunrise: hhm(first("sunrise")),
+        sunset: hhm(first("sunset")),
+        daylight_min: daylight == null ? null : Math.round(daylight / 60),
+        uv_index: cur.uv_index ?? null,
+        uv_index_max: first("uv_index_max"),
+        radiation_w_m2: cur.shortwave_radiation ?? null,
+        weather_code: cur.weather_code ?? null,
+        updated_ts: now,
+      };
+      state.astroFailedTs = 0;
+      return true;
+    } catch (err) {
+      console.error("astronomy fetch failed", String(err));
+      state.astroFailedTs = now;
+      return false;
+    }
+  }
+
+  buildSnapshot(state, now) {
+    const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
+    ensurePeriods(state, now);
+    pruneState(state, now);
+    ensureBattery(state, now, solarMin);
+    const out = state.outdoor;
+    const latest = out.latest;
+    let outdoor = null;
+    if (latest && latest.temp_C != null) {
+      const temp = latest.temp_C;
+      const hum = latest.humidity ?? 0;
+      const wind = latest.wind_avg_km_h ?? 0;
+      const [feels, feelsKind] = feelsLike(temp, wind, hum);
+      const rain = rainSummary(state, now);
+      const rose = Array.from({ length: 16 }, () => [0, 0, 0, 0]);
+      for (const [, sector, cls] of out.windSamples) rose[sector][cls] += 1;
+      const packetTimes = out.packetTimes;
+      let dropped = 0;
+      if (packetTimes.length) {
+        const first = Math.min(...packetTimes);
+        const last = Math.max(...packetTimes);
+        const expected = Math.floor(Math.max(0, last - first) / PACKET_INTERVAL_S) + 1;
+        dropped = Math.max(0, expected - packetTimes.length);
+      }
+      let hourGust = null;
+      let hourRain = 0;
+      for (const [, gust] of out.gustSamples) {
+        if (gust != null) hourGust = hourGust == null ? gust : Math.max(hourGust, gust);
+      }
+      for (const [ts, delta] of out.rainTips) if (ts >= now - 3600) hourRain += delta;
+      const lux = latest.light_lux;
+      outdoor = {
+        ts: latest.ts,
+        id: latest.id,
+        temp_C: temp,
+        humidity: latest.humidity,
+        wind_avg_km_h: latest.wind_avg_km_h,
+        wind_gust_km_h: latest.wind_gust_km_h,
+        wind_dir_deg: latest.wind_dir_deg,
+        rain_mm: latest.rain_mm,
+        uvi: latest.uvi,
+        light_lux: lux,
+        battery_ok: latest.battery_ok,
+        power_source: lux == null ? null : lux >= solarMin ? "solar" : "battery",
+        solar_min_lux: solarMin,
+        battery_estimate: out.battery,
+        feels_like_C: feels,
+        feels_like_kind: feelsKind,
+        wind_chill_C: windChill(temp, wind),
+        heat_index_C: heatIndex(temp, hum),
+        dew_point_C: hum > 0 ? dewPoint(temp, hum) : null,
+        rain,
+        health: {
+          last_packet_ts: latest.ts,
+          age_s: Math.max(0, now - latest.ts),
+          interval_s: PACKET_INTERVAL_S,
+          packets_24h: packetTimes.length,
+          dropped_24h: dropped,
+          rssi: latest.rssi,
+          snr: latest.snr,
+        },
+        day: {
+          tmin: out.day.tmin,
+          tmax: out.day.tmax,
+          hmin: out.day.hmin,
+          hmax: out.day.hmax,
+          rain_mm: round(out.day.rain_mm || 0, 3),
+          gust_max: out.day.gust_max,
+        },
+        hour: { rain_mm: round(hourRain, 3), gust_max: hourGust },
+        last_rain_ts: rain.last_rain_ts,
+        wind_rose: rose,
+        wind_rose_hours: 24,
+      };
+      delete outdoor.rain.last_rain_ts;
+    }
+    return {
+      server_now: now,
+      outdoor,
+      indoor: this.isPublic ? [] : buildIndoorRows(state, now),
+      astronomy: state.astro,
+      extrema: buildExtrema(state, now),
+    };
+  }
+
+  async applyEventBatch(events) {
+    await this.ready;
+    const now = Math.floor(Date.now() / 1000);
+    const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
+    const state = this.loadState() || newState();
+    const starts = ensurePeriods(state, now);
+    let applied = 0;
+    for (const event of events) {
+      const seq = Number(event.seq);
+      if (!Number.isFinite(seq) || seq <= state.liveCursor) continue;
+      let data;
+      try {
+        data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+      } catch {
+        continue;
+      }
+      const ev = {
+        seq,
+        event_id: event.event_id,
+        visibility: event.visibility,
+        source: event.source,
+        observed_at: Number(event.observed_at),
+        data,
+      };
+      if (ev.source === "indoor") {
+        applyIndoorEvent(state, ev, now);
+      } else {
+        applyOutdoorEvent(state, ev, starts, now, solarMin, state.stationLiveTs);
+      }
+      state.liveCursor = seq;
+      applied++;
+    }
+    ensureBattery(state, now, solarMin);
+    pruneState(state, now);
+    this.saveState(state);
+    if (applied) await this.broadcast(this.buildSnapshot(state, now));
+    return { ok: true, applied };
+  }
+
+  async updateBucket(event) {
+    const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+    const ts = Number(event.observed_at);
+    if (!Number.isFinite(ts)) return;
+    const outdoor = event.source === "outdoor";
+    const mac = outdoor ? "outdoor" : String(data.mac || "indoor").toUpperCase();
+    const temp = Number(data.temp_C ?? data.temp ?? 0) || 0;
+    const hum = Number(data.humidity ?? 0) || 0;
+    const windAvg = outdoor ? Number(data.wind_avg_km_h ?? 0) || 0 : 0;
+    const gust = outdoor && data.wind_gust_km_h != null ? Number(data.wind_gust_km_h) : null;
+    const rain = outdoor ? Number(data.rain_delta ?? 0) || 0 : 0;
+    const lux = outdoor ? Number(data.light_lux ?? 0) || 0 : 0;
+    const uvi = outdoor && data.uvi != null ? Number(data.uvi) : null;
+    let sin = 0;
+    let cos = 0;
+    if (outdoor && data.wind_dir_deg != null) {
+      const rad = (Number(data.wind_dir_deg) * Math.PI) / 180;
+      sin = Math.sin(rad);
+      cos = Math.cos(rad);
+    }
+    for (const { res } of RESOLUTIONS) {
+      const bucket = Math.floor(ts / res) * res;
+      this.sql.exec(
+        `INSERT INTO buckets
+           (res, ts, mac, n, temp_sum, hum_sum, wind_avg_sum, wind_gust_max, rain_sum, lux_sum,
+            uvi_max, sin_sum, cos_sum)
+         VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(res, ts, mac) DO UPDATE SET
+           n = n + 1,
+           temp_sum = temp_sum + excluded.temp_sum,
+           hum_sum = hum_sum + excluded.hum_sum,
+           wind_avg_sum = wind_avg_sum + excluded.wind_avg_sum,
+           wind_gust_max = CASE
+             WHEN excluded.wind_gust_max IS NULL THEN wind_gust_max
+             WHEN wind_gust_max IS NULL OR excluded.wind_gust_max > wind_gust_max THEN excluded.wind_gust_max
+             ELSE wind_gust_max END,
+           rain_sum = rain_sum + excluded.rain_sum,
+           lux_sum = lux_sum + excluded.lux_sum,
+           uvi_max = CASE
+             WHEN excluded.uvi_max IS NULL THEN uvi_max
+             WHEN uvi_max IS NULL OR excluded.uvi_max > uvi_max THEN excluded.uvi_max
+             ELSE uvi_max END,
+           sin_sum = sin_sum + excluded.sin_sum,
+           cos_sum = cos_sum + excluded.cos_sum`,
+        res,
+        bucket,
+        mac,
+        temp,
+        hum,
+        windAvg,
+        gust,
+        rain,
+        lux,
+        uvi,
+        sin,
+        cos
+      );
+    }
+  }
+
+  async runAlarm() {
+    await this.ready;
+    const now = Math.floor(Date.now() / 1000);
+    const state = this.loadState() || newState();
+    const starts = ensurePeriods(state, now);
+    const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
+    let changed = false;
+    const astroChanged = await this.ensureAstronomy(state, now);
+    if (astroChanged) changed = true;
+
+    let maxSeq = state.bucketCursor || 0;
+    let processed = 0;
+    const where = this.isPublic ? "AND visibility = 'public'" : "";
+    for (let round = 0; round < 4 && processed < 2000; round++) {
+      const result = await this.env.DB.prepare(
+        `SELECT seq, event_id, visibility, source, observed_at, received_at, payload
+         FROM events WHERE seq > ? ${where} ORDER BY seq LIMIT 500`
+      )
+        .bind(maxSeq)
+        .all();
+      const rows = result.results || [];
+      if (!rows.length) break;
+      for (const row of rows) {
+        const event = {
+          seq: row.seq,
+          event_id: row.event_id,
+          visibility: row.visibility,
+          source: row.source,
+          observed_at: row.observed_at,
+          data: row.payload,
+        };
+        await this.updateBucket(event);
+        if (row.seq > state.liveCursor) {
+          let parsed;
+          try {
+            parsed = JSON.parse(row.payload);
+          } catch {
+            parsed = null;
+          }
+          if (parsed) {
+            const ev = { ...event, data: parsed };
+            if (ev.source === "indoor") applyIndoorEvent(state, ev, now);
+            else applyOutdoorEvent(state, ev, starts, now, solarMin, state.stationLiveTs);
+            state.liveCursor = row.seq;
+            changed = true;
+          }
+        }
+        maxSeq = row.seq;
+        processed++;
+        if (processed >= 2000) break;
+      }
+      state.bucketCursor = maxSeq;
+      if (rows.length < 500) break;
+    }
+    if (processed > 0) {
+      state.bucketCursor = maxSeq;
+      state.historyVersion = (state.historyVersion || 0) + 1;
+    }
+    for (const { res, maxAge } of RESOLUTIONS) {
+      this.sql.exec("DELETE FROM buckets WHERE res = ? AND ts < ?", res, now - maxAge);
+    }
+    ensureBattery(state, now, solarMin);
+    pruneState(state, now);
+    this.saveState(state);
+    if (changed) await this.broadcast(this.buildSnapshot(state, now));
+  }
+
+  async alarm() {
+    try {
+      await this.ready;
+      await this.runAlarm();
+    } catch (err) {
+      console.error("alarm failed", String(err));
+    } finally {
+      await this.ctx.storage.setAlarm(Date.now() + ALARM_INTERVAL_MS);
+    }
+  }
+
+  async broadcast(snapshot) {
+    const msg = JSON.stringify({ type: "live", ...snapshot });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(msg);
+      } catch {
+        // socket closed between list and send
+      }
+    }
+  }
+
+  async buildHistory(state, hours, now) {
+    const res = HIST_RES[hours];
+    const cacheKey = `hist:${hours}`;
+    const cached = this.getKv(cacheKey);
+    if (cached && cached.version === state.historyVersion && cached.payload) {
+      return cached.payload;
+    }
+    const since = now - hours * 3600;
+    const rows = this.sql
+      .exec(
+        `SELECT ts, mac, n, temp_sum, hum_sum, wind_avg_sum, wind_gust_max, rain_sum, lux_sum,
+                uvi_max, sin_sum, cos_sum
+         FROM buckets WHERE res = ? AND ts >= ? ORDER BY ts`,
+        res,
+        since
+      )
+      .toArray();
+    const outdoor = [];
+    const indoor = {};
+    for (const r of rows) {
+      if (r.mac === "outdoor") {
+        const n = Number(r.n) || 1;
+        const temp = r.temp_sum / n;
+        const hum = r.hum_sum / n;
+        const windAvg = r.wind_avg_sum / n;
+        const s = Number(r.sin_sum) || 0;
+        const c = Number(r.cos_sum) || 0;
+        let windDir = null;
+        if (Math.abs(s) > 1e-6 || Math.abs(c) > 1e-6) {
+          windDir = round(((Math.atan2(s, c) * 180) / Math.PI + 360) % 360, 1);
+        }
+        const [fl] = feelsLike(temp, windAvg, hum);
+        outdoor.push({
+          ts: r.ts,
+          temp,
+          humidity: hum,
+          wind_avg: windAvg,
+          wind_gust: r.wind_gust_max ?? null,
+          rain: Number(r.rain_sum) || 0,
+          lux: r.lux_sum / n,
+          uvi: r.uvi_max ?? null,
+          wind_dir: windDir,
+          feels_like: fl,
+          wind_chill: windChill(temp, windAvg),
+          dew_point: hum > 0 ? dewPoint(temp, hum) : null,
+          heat_index: heatIndex(temp, hum),
+        });
+      } else {
+        const n = Number(r.n) || 1;
+        const name = state.indoor?.[r.mac]?.name || r.mac;
+        (indoor[name] ||= []).push({
+          ts: r.ts,
+          temp: r.temp_sum / n,
+          humidity: r.hum_sum / n,
+        });
+      }
+    }
+    const payload = {
+      bucket: res,
+      hours,
+      since,
+      now,
+      outdoor,
+      indoor: this.isPublic ? {} : indoor,
+    };
+    this.putKv(cacheKey, { version: state.historyVersion, payload });
+    return payload;
+  }
+
+  async fetch(request) {
+    await this.ready;
+    const url = new URL(request.url);
+    const now = Math.floor(Date.now() / 1000);
+    if (url.pathname === "/ws") {
+      if (request.headers.get("Upgrade") !== "websocket") {
+        return new Response("Expected WebSocket upgrade", { status: 426 });
+      }
+      const state = this.loadState() || newState();
+      if (await this.ensureAstronomy(state, now)) this.saveState(state);
+      const snapshot = this.buildSnapshot(state, now);
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      server.send(JSON.stringify({ type: "snapshot", ...snapshot }));
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === "/summary") {
+      const state = this.loadState() || newState();
+      if (await this.ensureAstronomy(state, now)) this.saveState(state);
+      const snapshot = this.buildSnapshot(state, now);
+      this.saveState(state);
+      return jsonResponse(snapshot);
+    }
+    if (url.pathname === "/history") {
+      const hours = Number(url.searchParams.get("hours") || 24);
+      if (!HIST_RES[hours]) return jsonResponse({ error: "unsupported hours" }, 400);
+      const state = this.loadState() || newState();
+      const payload = await this.buildHistory(state, hours, now);
+      return jsonResponse(payload);
+    }
+    if (url.pathname === "/latest") {
+      const state = this.loadState() || newState();
+      return jsonResponse(this.isPublic ? [] : buildIndoorRows(state, now));
+    }
+    if (url.pathname === "/apply" && request.method === "POST") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return jsonResponse({ error: "bad json" }, 400);
+      }
+      const events = Array.isArray(body.events) ? body.events : [body];
+      return jsonResponse(await this.applyEventBatch(events));
+    }
+    return new Response("Not found", { status: 404 });
+  }
+
+  async webSocketMessage(ws, message) {
+    if (message === "ping") {
+      try {
+        ws.send("pong");
+      } catch {
+        // closed
+      }
+    }
+  }
+
+  async webSocketClose(ws) {
+    try {
+      ws.close();
+    } catch {
+      // already closed
+    }
+  }
+
+  async webSocketError(ws) {
+    try {
+      ws.close();
+    } catch {
+      // already closed
+    }
+  }
+}

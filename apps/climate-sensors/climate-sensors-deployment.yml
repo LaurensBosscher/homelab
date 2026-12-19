@@ -72,9 +72,6 @@ spec:
         - name: climate-sensors
           image: python:3.15-alpine
           command: ["python3", "/app/climate_sensors.py"]
-          ports:
-            - containerPort: 8097
-              name: http
           env:
             - name: TZ
               value: Europe/Zurich
@@ -82,40 +79,27 @@ spec:
               value: /deps
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
-            - name: DB_PATH
+            - name: OUTBOX_DB
+              value: /data/outbox.db
+            - name: LEGACY_DB_PATH
               value: /data/readings.db
-            - name: PORT
-              value: "8097"
+            - name: INGEST_URL
+              value: https://weather.bosscher.ch/api/ingest
+            - name: INGEST_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: climate-sensors-ingest
+                  key: INGEST_SECRET
             - name: WRITE_INTERVAL
               value: "60"
-            # 0 = unlimited retention.
-            - name: RETENTION_DAYS
-              value: "0"
             - name: RTL_UDP_PORT
               value: "1514"
-            - name: LOCATION_LAT
-              valueFrom:
-                secretKeyRef:
-                  name: climate-sensors-location
-                  key: LOCATION_LAT
-            - name: LOCATION_LON
-              valueFrom:
-                secretKeyRef:
-                  name: climate-sensors-location
-                  key: LOCATION_LON
-            - name: STATION_LIVE_TS
-              value: "2026-12-18T18:21:00+01:00"
             # Only listed MACs are recorded and shown. Bed Room sensor removed (no signal).
             - name: SENSOR_NAMES
               value: "E7:2E:00:81:24:34=Living Room"
-            - name: BACKGROUNDS_DIR
-              value: /backgrounds
           volumeMounts:
             - name: script
               mountPath: /app
-              readOnly: true
-            - name: backgrounds
-              mountPath: /backgrounds
               readOnly: true
             - name: deps
               mountPath: /deps
@@ -142,16 +126,14 @@ spec:
             limits:
               memory: 256Mi
           livenessProbe:
-            httpGet:
-              path: /healthz
-              port: 8097
+            exec:
+              command: ["test", "-f", "/data/outbox.db"]
             initialDelaySeconds: 20
             periodSeconds: 60
             timeoutSeconds: 5
           readinessProbe:
-            httpGet:
-              path: /healthz
-              port: 8097
+            exec:
+              command: ["test", "-f", "/data/outbox.db"]
             initialDelaySeconds: 5
             periodSeconds: 30
             timeoutSeconds: 5
@@ -196,27 +178,6 @@ spec:
         - name: script
           configMap:
             name: climate-sensors-script
-        - name: backgrounds
-          projected:
-            sources:
-              - configMap:
-                  name: climate-sensors-backgrounds-1
-              - configMap:
-                  name: climate-sensors-backgrounds-2
-              - configMap:
-                  name: climate-sensors-backgrounds-3
-              - configMap:
-                  name: climate-sensors-backgrounds-4
-              - configMap:
-                  name: climate-sensors-backgrounds-5
-              - configMap:
-                  name: climate-sensors-backgrounds-6
-              - configMap:
-                  name: climate-sensors-backgrounds-7
-              - configMap:
-                  name: climate-sensors-backgrounds-8
-              - configMap:
-                  name: climate-sensors-backgrounds-9
         - name: deps
           emptyDir:
             sizeLimit: 128Mi

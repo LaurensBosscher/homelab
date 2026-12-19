@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+<body>
+<header><h1 id="page-title">Weather</h1><span id="updated" class="muted"></span></header>
+<main>
+  <div id="scene" class="scene" aria-label="Zurich weather scene"><div class="scene-meta"><span id="scene-cond"></span></div></div>
+
+  <h2 id="outdoor-heading">Outdoors · Vevor 7-in-1 <span id="o-id" class="muted" style="font-weight:400"></span></h2>
+  <div id="outdoor-empty" class="muted">No outdoor readings yet.</div>
+  <div id="outdoor" style="display:none">
+    <div class="hero">
+      <div class="temp" id="o-temp">–</div>
+      <div><div id="o-range" class="muted"></div></div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="k">Feels like</div><div class="v" id="o-feels">–</div><div class="s" id="o-feels-sub"></div></div>
+      <div class="tile"><div class="k">Wind chill</div><div class="v" id="o-windchill">–</div><div class="s" id="o-windchill-sub"></div></div>
+      <div class="tile"><div class="k">Heat index</div><div class="v" id="o-heat">–</div><div class="s" id="o-heat-sub"></div></div>
+      <div class="tile"><div class="k">Dew point</div><div class="v" id="o-dew">–</div><div class="s" id="o-dew-sub"></div></div>
+      <div class="tile"><div class="k">Humidity</div><div class="v" id="o-hum">–</div><div class="s" id="o-hum-day"></div></div>
+      <div class="tile"><div class="k">Wind</div><div class="v" id="o-wind">–</div><div class="s" id="o-gust"></div></div>
+      <div class="tile"><div class="k">Wind direction</div><div class="v" id="o-dir">–</div><div class="s">avg last 20 s</div></div>
+      <div class="tile"><div class="k">Rain today</div><div class="v" id="o-rain">–</div><div class="s" id="o-rain-hour"></div></div>
+      <div class="tile"><div class="k">Rain rate</div><div class="v" id="o-rain-rate">–</div><div class="s" id="o-rain-rate-sub"></div></div>
+      <div class="tile"><div class="k">UV index</div><div class="v" id="o-uv">–</div><div class="s" id="o-lux"></div></div>
+      <div class="tile"><div class="k">Power</div><div class="v" id="o-power">–</div><div class="s" id="o-power-sub"></div></div>
+      <div class="tile"><div class="k">Battery</div><div class="v" id="o-battery">–</div><div class="s" id="o-battery-sub"></div></div>
+    </div>
+    <div class="astro" style="margin-top:.6rem">
+      <div><div class="k">Last packet</div><div class="v" id="o-health">–</div></div>
+      <div><div class="k">Interval</div><div class="v" id="o-health-interval">–</div></div>
+      <div><div class="k">Missed 24h</div><div class="v" id="o-health-missed">–</div></div>
+      <div><div class="k">RSSI</div><div class="v" id="o-health-rssi">–</div></div>
+      <div><div class="k">SNR</div><div class="v" id="o-health-snr">–</div></div>
+    </div>
+  </div>
+
+  <h2>Extremes <span id="ext-meta" class="muted" style="font-weight:400"></span></h2>
+  <div class="card">
+    <div class="extrema-scroll">
+      <table id="extrema-table" class="extrema">
+        <thead><tr><th>Metric</th><th>Today</th><th>WTD</th><th>MTD</th><th>YTD</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <h2>Astronomy</h2>
+  <div class="astro">
+    <div><div class="k">Sunrise</div><div class="v" id="a-rise">–</div></div>
+    <div><div class="k">Sunset</div><div class="v" id="a-set">–</div></div>
+    <div><div class="k">Daylight</div><div class="v" id="a-day">–</div></div>
+    <div><div class="k">UV forecast</div><div class="v" id="a-uv">–</div></div>
+    <div><div class="k">Radiation forecast</div><div class="v" id="a-rad">–</div></div>
+  </div>
+
+  <h2>Radar</h2>
+  <div class="card">
+    <div id="radar"></div>
+    <div class="radar-ctl"><button id="radar-play">❚❚</button><input id="radar-slider" type="range" min="0" max="0" value="0"><span id="radar-time" class="muted"></span></div>
+    <div class="muted" style="margin-top:.3rem">Rain radar last 2 h, 10 min steps: <a href="https://www.rainviewer.com/">RainViewer</a> · map: OpenStreetMap</div>
+  </div>
+
+  <h2>History<span class="range"><button data-r="1h">1 h</button><button data-r="6h">6 h</button><button data-r="24h">24 h</button><button data-r="7d">7 d</button><button data-r="30d">30 d</button></span></h2>
+  <div class="grid">
+    <div class="card"><h3>Temperature (°C)</h3><div class="legend" id="lg-temp"></div><div id="g-temp"></div></div>
+    <div class="card"><h3>Humidity (%)</h3><div class="legend" id="lg-hum"></div><div id="g-hum"></div></div>
+    <div class="card"><h3>Wind (km/h)</h3><div class="legend" id="lg-wind"></div><div id="g-wind"></div></div>
+    <div class="card"><h3>Rain rate (mm/h)</h3><div class="legend" id="lg-rain"></div><div id="g-rain"></div></div>
+    <div class="card"><h3>Light (lux)</h3><div class="legend" id="lg-lux"></div><div id="g-lux"></div></div>
+    <div class="card"><h3>Wind rose (last 24 h)</h3><div id="g-rose"></div></div>
+  </div>
+
+  <div id="indoor-wrap">
+    <h2>Indoors</h2>
+    <table id="indoor"><thead><tr><th>Room</th><th>Temp</th><th>Humidity</th><th>Battery</th><th>Last update</th><th>24 h temp</th><th>24 h humidity</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). <span id="indoor-foot">Indoor sensors over BLE. </span>Live updates over WebSocket; history refreshed every 5 minutes.<br>
+  Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Remaining battery life is recalculated daily from elapsed time and the measured solar share. Astronomy/forecast values and weather scene from Open-Meteo.</p>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

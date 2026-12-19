@@ -117,7 +117,7 @@ infrastructure/cloudflare/
 - Do **not** commit `credentials.env` or decrypted dotenv files.
 - `files.bosscher.ch` is deployed by hand from `cloudflare/r2-explorer` (`npx wrangler deploy`). That custom domain DNS record stays out of `dns.py`.
 - `blog.bosscher.ch` is AstroPaper under `cloudflare/blog`, deployed by GH Actions (`wrangler deploy`). Custom domain DNS stays out of `dns.py`. Access app `blog.bosscher.ch` uses Allow Everyone so it is not behind `*.bosscher.ch` login.
-- `weather.bosscher.ch` routes to the climate-sensors service (public outdoor data only, city-centre radar marker). Access app `weather.bosscher.ch` uses Allow Everyone; `climate.bosscher.ch` stays behind `*.bosscher.ch`.
+- `weather.bosscher.ch` and `climate.bosscher.ch` are served by the `cloudflare/weather` Worker (static assets, D1 event WAL, Durable Object live state/projections). Access app `weather.bosscher.ch` uses Allow Everyone; `climate.bosscher.ch` stays behind `*.bosscher.ch`. The Python collector only pushes events over HTTPS to `weather.bosscher.ch/api/ingest`.
 - Public résumé Worker lives under `cloudflare/resume` (`deploy-resume.yml`). Custom domains: `bosscher.ch`, `www.bosscher.ch`, `laurensbosscher.nl`, `www.laurensbosscher.nl`. Those DNS records stay out of `dns.py`. Access app `bosscher.ch` uses Allow Everyone for all four hosts.
 - `bossscher.org` is still a Cloudflare Registrar domain (auto-renew off, expires 2026-08-16). Cloudflare refuses to delete that zone. Its DNS records are gone, and the zone is not in this stack.
 
