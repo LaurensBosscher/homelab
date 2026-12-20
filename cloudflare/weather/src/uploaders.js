@@ -1,7 +1,7 @@
 const WU_ENDPOINT = "https://rtupdate.wunderground.com/weatherstation/updateweatherstation.php";
 const WC_ENDPOINT = "https://api.weathercloud.net/v01/set";
 const AWEKAS_ENDPOINT = "https://data.awekas.at/eingabe_pruefung.php";
-export const PWS_UPLOAD_INTERVAL_S = 300;
+export const PWS_UPLOAD_INTERVAL_S = 60;
 export const WEATHERCLOUD_INTERVAL_S = 600;
 export const AWEKAS_INTERVAL_S = 300;
 const PWS_MAX_AGE_S = 600;

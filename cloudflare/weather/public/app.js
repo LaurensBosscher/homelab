@@ -576,6 +576,7 @@ function initRadar() {
       }
       frames = j.radar.past;
       current = new Set(frames.map((f) => f.path));
+      for (const f of frames) ensureLayer(f);
       pruneLayers();
       slider.max = frames.length - 1;
       if (!wasPlaying && prevTime !== null) {
@@ -598,15 +599,19 @@ function loadLeaflet() {
   if (window.L) { initRadar(); return; }
   if (radarLoading) return;
   radarLoading = true;
+  const script = document.createElement("script");
+  script.src = "/vendor/leaflet/leaflet.js";
+  const loadScript = () => {
+    script.onload = () => initRadar();
+    script.onerror = () => { radarLoading = false; $("radar").innerHTML = '<div class="muted" style="padding:1rem">Map failed to load</div>'; };
+    document.head.appendChild(script);
+  };
   const css = document.createElement("link");
   css.rel = "stylesheet";
   css.href = "/vendor/leaflet/leaflet.css";
+  css.onload = loadScript;
+  css.onerror = loadScript;
   document.head.appendChild(css);
-  const script = document.createElement("script");
-  script.src = "/vendor/leaflet/leaflet.js";
-  script.onload = () => initRadar();
-  script.onerror = () => { radarLoading = false; $("radar").innerHTML = '<div class="muted" style="padding:1rem">Map failed to load</div>'; };
-  document.head.appendChild(script);
 }
 
 function setupRadarLazy() {
