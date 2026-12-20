@@ -263,7 +263,9 @@ def create_access() -> Access:
         # Bundled app UI calls this host cross-origin. Access would swallow
         # the OPTIONS preflight before the IP bypass runs.
         options_preflight_bypass=True,
-        policies=[_binding(policies["aiostreams-ips"], 1)],
+        # TEMPORARY (travelling, 2026-12): IP allowlist lifted. Revert to
+        # policies["aiostreams-ips"] to restore the CIDR-limited bypass.
+        policies=[_binding(policies["allow-everyone"], 1)],
         opts=resource_opts(import_id=_account_import(acct, _APP_AIOSTREAMS)),
     )
     applications["wildcard-bosscher-ch"] = cloudflare.ZeroTrustAccessApplication(
