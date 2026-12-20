@@ -39,6 +39,7 @@ enabled = true
 PUBLIC_LOCATION_LAT = "47.3983"
 PUBLIC_LOCATION_LON = "8.4478"
 WUNDERGROUND_STATION_ID = "ISCHLI112"
+WEATHERCLOUD_DEVICE_ID = "2927aafc2ede4b3d"
 PUBLIC_HOST = "weather.bosscher.ch"
 PRIVATE_HOST = "climate.bosscher.ch"
 ACCESS_TEAM_DOMAIN = "laurens-bosscher.cloudflareaccess.com"

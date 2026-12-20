@@ -13,7 +13,7 @@ import {
   round,
   windChill,
 } from "./util.js";
-import { pwsUploadDue, uploadWunderground } from "./uploaders.js";
+import { pwsUploadDue, uploadWunderground, uploadWeathercloud, weathercloudUploadDue } from "./uploaders.js";
 
 const ALARM_INTERVAL_MS = 60_000;
 const ASTRO_REFRESH_S = 1800;
@@ -1089,8 +1089,16 @@ export class RoomDO {
       .run();
     if (await this.archiveCompletedDay(now)) changed = true;
     pruneState(state, now);
-    if (this.isPublic && pwsUploadDue(state, this.env, now)) {
-      await uploadWunderground(state, this.buildSnapshot(state, now).outdoor, this.env, now);
+    if (this.isPublic) {
+      const pwsDue = pwsUploadDue(state, this.env, now);
+      const wcDue = weathercloudUploadDue(state, this.env, now);
+      if (pwsDue || wcDue) {
+        const outdoor = this.buildSnapshot(state, now).outdoor;
+        await Promise.all([
+          pwsDue ? uploadWunderground(state, outdoor, this.env, now) : null,
+          wcDue ? uploadWeathercloud(state, outdoor, this.env, now) : null,
+        ]);
+      }
     }
     this.saveState(state);
     if (changed) await this.broadcast(this.buildSnapshot(state, now));

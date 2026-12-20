@@ -48,15 +48,21 @@ jobs:
 
       - name: Set Worker secrets
         run: |
-          if [ -z "$WUNDERGROUND_STATION_KEY" ]; then
+          if [ -n "$WUNDERGROUND_STATION_KEY" ]; then
+            printf '%s' "$WUNDERGROUND_STATION_KEY" | npx wrangler secret put WUNDERGROUND_STATION_KEY
+          else
             echo "WUNDERGROUND_STATION_KEY is not set; skipping"
-            exit 0
           fi
-          printf '%s' "$WUNDERGROUND_STATION_KEY" | npx wrangler secret put WUNDERGROUND_STATION_KEY
+          if [ -n "$WEATHERCLOUD_DEVICE_KEY" ]; then
+            printf '%s' "$WEATHERCLOUD_DEVICE_KEY" | npx wrangler secret put WEATHERCLOUD_DEVICE_KEY
+          else
+            echo "WEATHERCLOUD_DEVICE_KEY is not set; skipping"
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WUNDERGROUND_STATION_KEY: ${{ secrets.WUNDERGROUND_STATION_KEY }}
+          WEATHERCLOUD_DEVICE_KEY: ${{ secrets.WEATHERCLOUD_DEVICE_KEY }}
 
   notify-failure:
     needs: [deploy]
