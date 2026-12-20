@@ -45,6 +45,11 @@ spec:
               value: "1000"
             - name: GID
               value: "1000"
+            - name: PASS
+              valueFrom:
+                secretKeyRef:
+                  name: samba-downloads
+                  key: pass
           ports:
             - name: smb
               containerPort: 445
@@ -76,18 +81,8 @@ spec:
             - name: downloads
               mountPath: /shared
               readOnly: true
-            # dockurr/samba reads the password from /run/secrets/pass when present.
-            - name: pass
-              mountPath: /run/secrets
-              readOnly: true
       volumes:
         - name: downloads
           hostPath:
             path: /mnt/data/downloads
             type: Directory
-        - name: pass
-          secret:
-            secretName: samba-downloads
-            items:
-              - key: pass
-                path: pass
