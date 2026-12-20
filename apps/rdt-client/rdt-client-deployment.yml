@@ -49,8 +49,11 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            # rdt-client's DownloadPath setting defaults to /data/downloads, so
+            # mount the shared downloads dir there (not /downloads) or files
+            # land in the PVC and never reach the SMB share / *arr apps.
             - name: downloads
-              mountPath: /downloads
+              mountPath: /data/downloads
           resources:
             requests:
               cpu: 25m
