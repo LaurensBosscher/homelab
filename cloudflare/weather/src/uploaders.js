@@ -28,6 +28,9 @@ const cToF = (c) => (c * 9) / 5 + 32;
 const fixed = (n, digits = 2) => (Number.isFinite(n) ? n.toFixed(digits) : null);
 const mmToIn = (mm) => mm / 25.4;
 const tenths = (n) => Math.round(n * 10);
+const kmhToMph = (kmh) => kmh / 1.609344;
+const kmhToMsTenths = (kmh) => Math.round((kmh / 3.6) * 10);
+const compassDeg = (deg) => ((Math.round(deg) % 360) + 360) % 360;
 
 function utcDateTime(ts) {
   const d = new Date(ts * 1000);
@@ -129,9 +132,9 @@ export function md5Hex(input) {
 
 const isStale = (outdoor) => !(outdoor?.health?.age_s <= PWS_MAX_AGE_S);
 
-// Weather Underground takes imperial units: °F, inches, UTC. Wind and pressure
-// are intentionally omitted: the anemometer is sheltered under the roofline and
-// the Vevor 7-in-1 frame has no barometer.
+// Weather Underground takes imperial units: °F, mph, inches, UTC. Wind is
+// reported even though the anemometer is sheltered under the roofline; pressure
+// is omitted because the Vevor 7-in-1 frame has no barometer.
 export function wundergroundQuery(outdoor, env) {
   const params = new URLSearchParams();
   params.set("ID", env.WUNDERGROUND_STATION_ID);
@@ -143,13 +146,16 @@ export function wundergroundQuery(outdoor, env) {
   if (Number.isFinite(outdoor.dew_point_C)) params.set("dewptf", fixed(cToF(outdoor.dew_point_C)));
   if (Number.isFinite(outdoor.hour?.rain_mm)) params.set("rainin", fixed(mmToIn(outdoor.hour.rain_mm)));
   if (Number.isFinite(outdoor.day?.rain_mm)) params.set("dailyrainin", fixed(mmToIn(outdoor.day.rain_mm)));
+  if (Number.isFinite(outdoor.wind_avg_km_h)) params.set("windspeedmph", fixed(kmhToMph(outdoor.wind_avg_km_h)));
+  if (Number.isFinite(outdoor.wind_gust_km_h)) params.set("windgustmph", fixed(kmhToMph(outdoor.wind_gust_km_h)));
+  if (Number.isFinite(outdoor.wind_dir_deg)) params.set("winddir", String(compassDeg(outdoor.wind_dir_deg)));
   if (Number.isFinite(outdoor.uvi)) params.set("UV", String(Math.max(0, Math.round(outdoor.uvi))));
   return params;
 }
 
-// Weather Cloud takes metric values scaled by 10 (except humidity). Wind and
-// pressure are omitted for the same reasons as above; solar radiation is not
-// derived from the lux sensor.
+// Weather Cloud takes metric values scaled by 10 (except humidity). Wind is
+// reported (m/s ×10) despite the sheltered site; pressure is omitted because
+// there is no barometer, and solar radiation is not derived from the lux sensor.
 export function weathercloudQuery(outdoor, env) {
   const params = new URLSearchParams();
   params.set("wid", env.WEATHERCLOUD_DEVICE_ID);
@@ -159,6 +165,19 @@ export function weathercloudQuery(outdoor, env) {
   if (Number.isFinite(outdoor.dew_point_C)) params.set("dew", String(tenths(outdoor.dew_point_C)));
   if (Number.isFinite(outdoor.day?.rain_mm)) params.set("rain", String(tenths(outdoor.day.rain_mm)));
   if (Number.isFinite(outdoor.rain?.rate_mm_h)) params.set("rainrate", String(tenths(outdoor.rain.rate_mm_h)));
+  if (Number.isFinite(outdoor.wind_avg_km_h)) {
+    const speed = String(Math.max(0, kmhToMsTenths(outdoor.wind_avg_km_h)));
+    params.set("wspd", speed);
+    params.set("wspdavg", speed);
+  }
+  if (Number.isFinite(outdoor.wind_gust_km_h)) {
+    params.set("wspdhi", String(Math.max(0, kmhToMsTenths(outdoor.wind_gust_km_h))));
+  }
+  if (Number.isFinite(outdoor.wind_dir_deg)) {
+    const dir = String(compassDeg(outdoor.wind_dir_deg));
+    params.set("wdir", dir);
+    params.set("wdiravg", dir);
+  }
   if (Number.isFinite(outdoor.uvi)) params.set("uvi", String(tenths(outdoor.uvi)));
   if (Number.isFinite(outdoor.ts)) {
     const { date, time } = utcDateTime(outdoor.ts);
@@ -170,7 +189,8 @@ export function weathercloudQuery(outdoor, env) {
 
 // AWEKAS legacy upload API: one semicolon-separated "val" with 25 fixed
 // positions (empty = not available). Local date/time, md5(password). Wind is
-// omitted (sheltered anemometer), no pressure sensor, no solar radiation W/m².
+// reported (km/h) despite the sheltered site; no pressure sensor, no solar
+// radiation W/m².
 export function awekasVal(outdoor, env, now) {
   const { date, time } = zurichDateTime(now);
   const fields = [
@@ -182,14 +202,14 @@ export function awekasVal(outdoor, env, now) {
     Number.isFinite(outdoor.humidity) ? String(Math.round(outdoor.humidity)) : "",
     "", // 7 air pressure hPa
     Number.isFinite(outdoor.day?.rain_mm) ? outdoor.day.rain_mm.toFixed(2) : "",
-    "", // 9 wind speed km/h
-    "", // 10 wind direction
+    Number.isFinite(outdoor.wind_avg_km_h) ? outdoor.wind_avg_km_h.toFixed(1) : "", // 9 wind speed km/h
+    Number.isFinite(outdoor.wind_dir_deg) ? String(compassDeg(outdoor.wind_dir_deg)) : "", // 10 wind direction
     "", // 11 weather condition
     "", // 12 warning text
     "", // 13 snow height
     "en", // 14 language
     "", // 15 pressure tendency
-    "", // 16 wind gust km/h
+    Number.isFinite(outdoor.wind_gust_km_h) ? outdoor.wind_gust_km_h.toFixed(1) : "", // 16 wind gust km/h
     "", // 17 solar radiation W/m²
     Number.isFinite(outdoor.uvi) ? outdoor.uvi.toFixed(1) : "",
     Number.isFinite(outdoor.light_lux) ? String(Math.max(0, Math.round(outdoor.light_lux))) : "",
