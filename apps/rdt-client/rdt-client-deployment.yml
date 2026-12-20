@@ -47,11 +47,13 @@ spec:
             - name: PGID
               value: "1000"
           volumeMounts:
+            # Upstream layout: the DB lives at /data/db/rdtclient.db (PVC root
+            # holds rdtclient.db). Mount the PVC at /data/db and downloads at
+            # /data/downloads — sibling mounts, never nested, so neither hides
+            # the other. rdt-client's default DownloadPath /data/downloads then
+            # lands in the shared hostPath and reaches the SMB share / *arr apps.
             - name: data
-              mountPath: /data
-            # rdt-client's DownloadPath setting defaults to /data/downloads, so
-            # mount the shared downloads dir there (not /downloads) or files
-            # land in the PVC and never reach the SMB share / *arr apps.
+              mountPath: /data/db
             - name: downloads
               mountPath: /data/downloads
           resources:
