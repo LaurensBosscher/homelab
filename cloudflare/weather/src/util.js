@@ -1,6 +1,8 @@
 export const TZ = "Europe/Zurich";
 export const PACKET_INTERVAL_S = 20;
 export const RAIN_EVENT_GAP_S = 3600;
+export const BATTERY_ONLY_DAYS = [270, 360];
+export const SOLAR_FUTURE_CAP = 0.4;
 
 const TZ_PARTS = new Intl.DateTimeFormat("en-GB", {
   timeZone: TZ,

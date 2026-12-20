@@ -1,6 +1,8 @@
 import {
+  BATTERY_ONLY_DAYS,
   PACKET_INTERVAL_S,
   RAIN_EVENT_GAP_S,
+  SOLAR_FUTURE_CAP,
   TZ,
   dewPoint,
   feelsLike,
@@ -52,6 +54,7 @@ function freshPeriod(key, start) {
 function newState() {
   return {
     stationLiveTs: null,
+    solarSamplesTotal: 0,
     liveCursor: 0,
     singlePathVersion: 0,
     rainExtremaVersion: 0,
@@ -165,7 +168,7 @@ function applyIndoorEvent(state, event, now) {
   row.samples = row.samples.filter((s) => s[0] >= now - 86400);
 }
 
-function applyOutdoorEvent(state, event, starts, now) {
+function applyOutdoorEvent(state, event, starts, now, solarMinLux) {
   const d = event.data;
   const ts = event.observed_at;
   const out = state.outdoor;
@@ -220,6 +223,40 @@ function applyOutdoorEvent(state, event, starts, now) {
   if (d.wind_gust_km_h != null) out.gustSamples.push([ts, Number(d.wind_gust_km_h)]);
   if (d.battery_ok === 0) out.low_battery_packets = (out.low_battery_packets || 0) + 1;
   else if (d.battery_ok === 1) out.low_battery_packets = 0;
+  const lux = Number(d.light_lux);
+  if (
+    d.light_lux != null &&
+    Number.isFinite(lux) &&
+    lux >= solarMinLux &&
+    (!state.stationLiveTs || ts >= state.stationLiveTs)
+  ) {
+    state.solarSamplesTotal = (state.solarSamplesTotal || 0) + 1;
+  }
+}
+
+function batteryEstimate(state, now, solarMinLux) {
+  const liveTs = state.stationLiveTs;
+  if (!liveTs) return null;
+  const elapsedS = Math.max(now - liveTs, 60);
+  const solarS = Math.min(elapsedS, (state.solarSamplesTotal || 0) * PACKET_INTERVAL_S);
+  const solarFraction = solarS / elapsedS;
+  const elapsedDays = elapsedS / 86400;
+  const batteryDaysUsed = Math.max(0, (elapsedS - solarS) / 86400);
+  const futureSolar = Math.min(Math.max(solarFraction, 0), SOLAR_FUTURE_CAP);
+  const remainingLow = Math.max(0, BATTERY_ONLY_DAYS[0] - batteryDaysUsed);
+  const remainingHigh = Math.max(0, BATTERY_ONLY_DAYS[1] - batteryDaysUsed);
+  return {
+    elapsed_days: round(elapsedDays, 2),
+    solar_hours: round(solarS / 3600, 2),
+    solar_fraction: round(solarFraction, 4),
+    battery_days_used: round(batteryDaysUsed, 2),
+    remaining_low_days: Math.round(remainingLow / (1 - futureSolar)),
+    remaining_high_days: Math.round(remainingHigh / (1 - futureSolar)),
+    total_low_days: Math.round(BATTERY_ONLY_DAYS[0] / (1 - futureSolar)),
+    total_high_days: Math.round(BATTERY_ONLY_DAYS[1] / (1 - futureSolar)),
+    solar_min_lux: solarMinLux,
+    solar_samples: state.solarSamplesTotal || 0,
+  };
 }
 
 function rainSummary(state, now) {
@@ -539,6 +576,7 @@ export class RoomDO {
   buildSnapshot(state, now) {
     const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
     ensurePeriods(state, now);
+
     pruneState(state, now);
     const out = state.outdoor;
     const latest = out.latest;
@@ -578,6 +616,7 @@ export class RoomDO {
         uvi: latest.uvi,
         light_lux: lux,
         battery_ok: latest.battery_ok,
+        battery_estimate: batteryEstimate(state, now, solarMin),
         power_source: lux == null ? null : lux >= solarMin ? "solar" : "battery",
         solar_min_lux: solarMin,
         station_live_ts: state.stationLiveTs,
@@ -673,6 +712,7 @@ export class RoomDO {
   async catchUpOldBacklog(state, now) {
     if ((state.singlePathVersion || 0) >= 1) return false;
     const starts = ensurePeriods(state, now);
+    const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
     const where = this.isPublic ? "AND visibility = 'public'" : "";
     let changed = false;
     let processed = 0;
@@ -708,7 +748,7 @@ export class RoomDO {
             };
             this.accumulateBucket(acc, event, parsed);
             if (event.source === "indoor") applyIndoorEvent(state, event, now);
-            else applyOutdoorEvent(state, event, starts, now);
+            else applyOutdoorEvent(state, event, starts, now, solarMin);
             liveChanged = true;
           }
           state.liveCursor = seq;
@@ -731,6 +771,7 @@ export class RoomDO {
     const now = Math.floor(Date.now() / 1000);
     const state = this.state;
     const starts = ensurePeriods(state, now);
+    const solarMin = Number(this.env.SOLAR_MIN_LUX || 1000);
     let applied = 0;
     const acc = new Map();
     const sorted = [...events].sort((a, b) => Number(a.seq) - Number(b.seq));
@@ -756,7 +797,7 @@ export class RoomDO {
         if (ev.source === "indoor") {
           applyIndoorEvent(state, ev, now);
         } else {
-          applyOutdoorEvent(state, ev, starts, now);
+          applyOutdoorEvent(state, ev, starts, now, solarMin);
         }
         this.accumulateBucket(acc, ev, data);
         state.liveCursor = seq;

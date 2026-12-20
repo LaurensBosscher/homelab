@@ -298,8 +298,15 @@ function renderSummary(d) {
       const days = o.station_days == null ? null : Math.floor(o.station_days);
       liveSince = `live since ${date}` + (days == null ? "" : ` · ${days} ${days === 1 ? "day" : "days"}`);
     }
-    $("o-battery-sub").textContent = o.battery_ok === 0 ? "station reports low" : (liveSince || "–");
-    $("o-battery-sub").title = liveSince;
+    const be = o.battery_estimate;
+    $("o-battery-sub").textContent = o.battery_ok === 0
+      ? "station reports low"
+      : be
+        ? `~${be.remaining_low_days}–${be.remaining_high_days} days left`
+        : (liveSince || "–");
+    $("o-battery-sub").title = be
+      ? `${liveSince} · elapsed ${be.elapsed_days} d · solar ${be.solar_hours} h (${Math.round(be.solar_fraction * 100)}%)`
+      : liveSince;
     const hs = o.health || {};
     $("o-health").textContent = hs.age_s == null ? "–" : hs.age_s < 60 ? hs.age_s + " s ago" : Math.round(hs.age_s / 60) + " min ago";
     $("o-health-interval").textContent = (hs.interval_s || 20) + " s";
