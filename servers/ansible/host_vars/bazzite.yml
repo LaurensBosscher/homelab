@@ -56,6 +56,10 @@ k3s_container_fcontexts:
 firewall_openstick_backup: true
 firewall_openstick_usb_cidr: 192.168.5.0/24
 firewall_lan_interface: enp2s0
+# LAN clients (Windows PC, handheld) may mount the read-only downloads SMB
+# share served by apps/downloads. The tailnet is already trusted on tailscale0.
+firewall_smb_allowed_cidrs:
+  - 192.168.1.0/24
 # The stick's LAN address is routed over USB (its Wi-Fi TX is stuck at 1 Mbit/s):
 # Bazzite proxy-ARPs it on the LAN while the stick answers on USB.
 firewall_openstick_usb_interface: enp0s20f0u4

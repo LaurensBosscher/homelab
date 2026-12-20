@@ -1,0 +1,16 @@
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: samba-downloads
+  namespace: downloads
+spec:
+  encryptedData:
+    pass: AgBSvLSyFlYMUTB5fKMd1I6TT0cOE70liU/Gfw8d5dN/Rl4EO7nW7K2MiZnIt797bShHmTrKiHG+YMnqUCfDaGyNbjoLJ2gzGH9d0wYbYU8zLGvrvN2PQx5XSUl8Crvw4kSCnDBEyl5PrvbEvpGjfpVh7DYhlqDvR9RYR+4LAJ9iBrAtqTPKl4NQAlnDeaEHv6+gwznSjxAadasSAlaxyryohzJB/QLNvHK0YImhOhy8+xNPqrFARa+zSUB/m03hKBxIDfl4111BvkIX+Kz6IKQp8mTF+G9TmkXqlSBHfXeT2s6BAXMJAsVqjsyDSW7nvC0wscSMi6+MgGSC0ZjuUqmuiQKN7spjF/luec3Hgwx4a1Idq8zWWtIoCAIaxHWlx0rwQ+M4DDIW7UctV1+Er6pkeCiOanPisE/7VHJji5+pV+DAm5Vq8ZNXQLO0JRr1wy8ss4CQF18gzHt/MGRTgDkXDyuA/40NmIcDrjp8ubUHX2/8vWBDWd8K23z1ya5KT0Xo5R272dDYn2sqV5uyJkryTyOBzhinCobxGiIYQUnAGcBM6jxExKBNj6VbBzqOBGA3EF8ZyVEsGVAS5+M8GvBe9AuF2fPDDFe9oSXelRH1pucoY/NnZg8DMSmyMUnvQ8Qstngfps/2CdTHanh5hJtEXefktzcobpALgYYZ6M6nj2jLzsnnNpK+EsqDTY624RdUmNuGROYTZA86lOn4iHRmP6D1ZobGYbs=
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: samba-downloads
+      name: samba-downloads
+      namespace: downloads
+    type: Opaque

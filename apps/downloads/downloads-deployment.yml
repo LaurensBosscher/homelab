@@ -1,0 +1,93 @@
+# Read-only SMB share of the download queue/archive for Windows and handheld
+# clients (LAN + Tailscale). Runs on bazzite because the downloads live on its
+# data disk. hostNetwork keeps port 445 inside bazzite's nftables input chain,
+# so only the LAN CIDR allowlisted there (and the tailnet) can connect.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: samba-downloads
+  namespace: downloads
+  labels:
+    app.kubernetes.io/name: samba-downloads
+    app.kubernetes.io/part-of: download-chain
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: samba-downloads
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: samba-downloads
+        app.kubernetes.io/part-of: download-chain
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: bazzite
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: samba
+          image: docker.io/dockurr/samba:4.23.10
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NAME
+              value: downloads
+            - name: USER
+              value: lbosscher
+            # Read-only keeps seeding torrents and the *arr pipeline safe.
+            - name: RW
+              value: "false"
+            # Matches the ownership of /mnt/data/downloads (bazzite:bazzite).
+            - name: UID
+              value: "1000"
+            - name: GID
+              value: "1000"
+          ports:
+            - name: smb
+              containerPort: 445
+              protocol: TCP
+          livenessProbe:
+            tcpSocket:
+              port: smb
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: smb
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            # smbd binds 445 and switches to the share owner via `force user`.
+            capabilities:
+              drop: [ALL]
+              add: [NET_BIND_SERVICE, SETUID, SETGID, DAC_OVERRIDE]
+          volumeMounts:
+            - name: downloads
+              mountPath: /shared
+              readOnly: true
+            # dockurr/samba reads the password from /run/secrets/pass when present.
+            - name: pass
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: downloads
+          hostPath:
+            path: /mnt/data/downloads
+            type: Directory
+        - name: pass
+          secret:
+            secretName: samba-downloads
+            items:
+              - key: pass
+                path: pass

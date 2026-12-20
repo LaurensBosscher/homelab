@@ -30,7 +30,7 @@ tls-san:
 {% endif %}
   - {{ inventory_hostname }}
 
-# Disable bundled components (Prometheus/metrics-server chart was removed; metrics-server stays disabled)
+# Disable bundled components (metrics-server is deployed by Argo CD from apps/metrics-server)
 # servicelb (Klipper LB) is unused: all Services are ClusterIP behind
 # Cloudflare Tunnels (no type: LoadBalancer anywhere in the repo).
 # coredns: coredns-managed.yaml is the sole CoreDNS owner. Leaving the
