@@ -190,7 +190,7 @@ function renderExtrema(ext) {
   }).join("");
 }
 
-let sceneKey = "";
+let sceneKey = ($("scene") && $("scene").dataset.sceneKey) || "";
 
 function parseHM(s) {
   const m = /^([0-9][0-9]):([0-9][0-9])$/.exec(s || "");
@@ -246,10 +246,7 @@ function updateScene(o, a) {
   const key = cond + "-" + tod;
   if (key === sceneKey) return;
   sceneKey = key;
-  const path = "/backgrounds/" + key + ".webp";
-  const img = new Image();
-  img.onload = () => { if (sceneKey === key) $("scene").style.backgroundImage = `url(${path})`; };
-  img.src = path;
+  $("scene").style.backgroundImage = `url(/backgrounds/${key}.webp)`;
 }
 
 function renderSummary(d) {
@@ -579,7 +576,6 @@ function initRadar() {
       }
       frames = j.radar.past;
       current = new Set(frames.map((f) => f.path));
-      for (const f of frames) ensureLayer(f);
       pruneLayers();
       slider.max = frames.length - 1;
       if (!wasPlaying && prevTime !== null) {
@@ -595,6 +591,32 @@ function initRadar() {
   if (!timer) timer = setInterval(() => { if (!document.hidden && playing && frames.length) select((idx + 1) % frames.length); }, 700);
   load();
   setInterval(load, 300000);
+}
+
+let radarLoading = false;
+function loadLeaflet() {
+  if (window.L) { initRadar(); return; }
+  if (radarLoading) return;
+  radarLoading = true;
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = "/vendor/leaflet/leaflet.css";
+  document.head.appendChild(css);
+  const script = document.createElement("script");
+  script.src = "/vendor/leaflet/leaflet.js";
+  script.onload = () => initRadar();
+  script.onerror = () => { radarLoading = false; $("radar").innerHTML = '<div class="muted" style="padding:1rem">Map failed to load</div>'; };
+  document.head.appendChild(script);
+}
+
+function setupRadarLazy() {
+  const el = $("radar");
+  if (!el) return;
+  if (!("IntersectionObserver" in window)) { loadLeaflet(); return; }
+  const io = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting)) { io.disconnect(); loadLeaflet(); }
+  }, { rootMargin: "300px 0px" });
+  io.observe(el);
 }
 
 function fetchSummary() {
@@ -702,7 +724,7 @@ async function boot() {
   }
   setupRangeButtons();
   fetchHistory();
-  initRadar();
+  setupRadarLazy();
   connectWS();
   setInterval(() => {
     if (Date.now() - historyFetchedAt >= (HISTORY_REFRESH_MS[range] || 300000)) fetchHistory();

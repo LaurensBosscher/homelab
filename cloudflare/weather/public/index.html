@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weather</title>
+<meta name="description" content="Live weather and climate data from a personal weather station in Schlieren, Zurich: temperature, humidity, wind, rain, UV, forecast, rain radar and history.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/styles.css">
-<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<script src="/app.js" defer></script>
 </head>
 <body>
-<header><h1><span id="live-dot" class="live-dot down" title="Live link status" aria-label="Live link status"></span><span id="page-title">Weather</span></h1><span id="updated" class="muted"></span></header>
+<header><h1><span id="live-dot" class="live-dot down" role="img" title="Live link status" aria-label="Live link status"></span><span id="page-title">Weather</span></h1><span id="updated" class="muted"></span></header>
 <main>
   <div id="scene" class="scene" aria-label="Zurich weather scene">
     <div class="scene-hero"><div id="scene-temp" class="scene-temp">–</div><div id="scene-range" class="scene-sub"></div></div>
@@ -17,8 +19,8 @@
   <div id="warnings" class="warnings" hidden></div>
 
   <h2 id="outdoor-heading">Outdoors · Vevor 7-in-1 <span id="o-id" class="muted" style="font-weight:400"></span></h2>
-  <div id="outdoor-empty" class="muted">No outdoor readings yet.</div>
-  <div id="outdoor" style="display:none">
+  <div id="outdoor-empty" class="muted" style="display:none">No outdoor readings yet.</div>
+  <div id="outdoor">
     <div class="hero" id="o-hero">
       <div class="temp" id="o-temp">–</div>
     </div>
@@ -70,7 +72,7 @@
   <h2>Radar</h2>
   <div class="card">
     <div id="radar"></div>
-    <div class="radar-ctl"><button id="radar-play">❚❚</button><input id="radar-slider" type="range" min="0" max="0" value="0"><span id="radar-time" class="muted"></span></div>
+    <div class="radar-ctl"><button id="radar-play" aria-label="Play or pause radar animation">❚❚</button><label class="sr-only" for="radar-slider">Radar time</label><input id="radar-slider" type="range" min="0" max="0" value="0"><span id="radar-time" class="muted"></span></div>
     <div class="muted" style="margin-top:.3rem">Rain radar last 2 h, 10 min steps: <a href="https://www.rainviewer.com/">RainViewer</a> · map: OpenStreetMap</div>
   </div>
 
@@ -94,7 +96,5 @@
   Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Battery state comes from the station's `battery_ok` flag; remaining life is a rough estimate from elapsed time, measured solar share (capped at 40%), and an assumed 270–360 battery-only days. Astronomy/forecast values and weather scene from Open-Meteo.<br>
   Also published to <a href="https://www.wunderground.com/dashboard/pws/ISCHLI112" target="_blank" rel="noopener">Weather Underground</a>, <a href="https://app.weathercloud.net/d4878837472#profile" target="_blank" rel="noopener">WeatherCloud</a> and <a href="https://www.awekas.at/en/instrument.php4?id=54466" target="_blank" rel="noopener">AWEKAS</a>.</p>
 </main>
-<script src="/vendor/leaflet/leaflet.js"></script>
-<script src="/app.js"></script>
 </body>
 </html>
