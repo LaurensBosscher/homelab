@@ -58,11 +58,17 @@ jobs:
           else
             echo "WEATHERCLOUD_DEVICE_KEY is not set; skipping"
           fi
+          if [ -n "$AWEKAS_PASSWORD" ]; then
+            printf '%s' "$AWEKAS_PASSWORD" | npx wrangler secret put AWEKAS_PASSWORD
+          else
+            echo "AWEKAS_PASSWORD is not set; skipping"
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WUNDERGROUND_STATION_KEY: ${{ secrets.WUNDERGROUND_STATION_KEY }}
           WEATHERCLOUD_DEVICE_KEY: ${{ secrets.WEATHERCLOUD_DEVICE_KEY }}
+          AWEKAS_PASSWORD: ${{ secrets.AWEKAS_PASSWORD }}
 
   notify-failure:
     needs: [deploy]

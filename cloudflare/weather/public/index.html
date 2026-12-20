@@ -91,7 +91,8 @@
   </div>
 
   <p class="muted">Outdoor data from rtl_433 on Bazzite (868 MHz FSK, 20 s interval). <span id="indoor-foot">Indoor sensors over BLE. </span>Live updates over WebSocket; history refreshes at the selected range's interval.<br>
-  Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Battery state comes from the station's `battery_ok` flag; remaining life is a rough estimate from elapsed time, measured solar share (capped at 40%), and an assumed 270–360 battery-only days. Astronomy/forecast values and weather scene from Open-Meteo.</p>
+  Power source is estimated from light (≥ 1,000 lx → solar); the station does not report which source is active. Battery state comes from the station's `battery_ok` flag; remaining life is a rough estimate from elapsed time, measured solar share (capped at 40%), and an assumed 270–360 battery-only days. Astronomy/forecast values and weather scene from Open-Meteo.<br>
+  Also published to <a href="https://www.wunderground.com/dashboard/pws/ISCHLI112" target="_blank" rel="noopener">Weather Underground</a>, <a href="https://weathercloud.net/" target="_blank" rel="noopener">WeatherCloud</a> and <a href="https://www.awekas.at/" target="_blank" rel="noopener">AWEKAS</a>.</p>
 </main>
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/app.js"></script>
