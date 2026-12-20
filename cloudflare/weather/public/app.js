@@ -721,6 +721,7 @@ async function boot() {
     document.title = "Climate";
     $("page-title").textContent = "Climate";
     $("indoor-wrap").style.display = "";
+    if ($("o-hero")) $("o-hero").style.display = "";
   }
   setupRangeButtons();
   fetchHistory();

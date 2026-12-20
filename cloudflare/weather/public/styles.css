@@ -47,7 +47,7 @@ h2{font-size:1.05rem;color:#ccc;margin:1.8rem 0 .7rem;font-weight:600}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem}
 .tile .k{color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
 .tile .v{font-size:1.2rem;margin-top:.15rem}
-.tile .s{color:var(--muted);font-size:.76rem}
+.tile .s{color:var(--muted);font-size:.76rem;line-height:1.2;min-height:2.4em}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:.8rem}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.7rem .8rem;position:relative;min-width:0}
 .card h3{font-size:.85rem;font-weight:600;color:#ccc;margin:0 0 .3rem}
