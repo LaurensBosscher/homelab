@@ -125,6 +125,8 @@ class Zones:
     tiered_cache: dict[str, cloudflare.TieredCache]
     cache_rulesets: dict[str, cloudflare.Ruleset]
     waf_rulesets: dict[str, cloudflare.Ruleset]
+    custom_waf_rulesets: dict[str, cloudflare.Ruleset]
+    rate_limit_rulesets: dict[str, cloudflare.Ruleset]
 
 
 def _zone_setting(
@@ -400,8 +402,81 @@ def create_zones() -> Zones:
         for name, zone in by_name.items()
     }
 
+    # AIOStreams is behind a temporary Access bypass while travelling. Limit
+    # the whole hostname to the countries the user may visit, before Access or
+    # the tunnel sees the request.
+    custom_waf_rulesets = {
+        "bosscher.ch": cloudflare.Ruleset(
+            "zone-custom-waf-ruleset-bosscher-ch",
+            zone_id=by_name["bosscher.ch"].id,
+            name="default",
+            description="AIOStreams country allowlist",
+            kind="zone",
+            phase="http_request_firewall_custom",
+            rules=[
+                cloudflare.RulesetRuleArgs(
+                    action="block",
+                    expression=(
+                        '(http.host eq "aiostreams.bosscher.ch" '
+                        'and not ip.geoip.country in {"CH" "PL" "NL"})'
+                    ),
+                    description="Block AIOStreams outside CH, PL, NL",
+                    enabled=True,
+                )
+            ],
+            opts=resource_opts(),
+        ),
+    }
+    # Public, unauthenticated traffic only. Access-protected hostnames redirect
+    # at the edge, and the Argo CD webhook is excluded. Free-plan rate limiting
+    # does not allow the `matches` operator; use starts_with per bypass prefix.
+    aiostreams_public_paths = " or ".join(
+        f'starts_with(http.request.uri.path, "/{prefix}/")'
+        for prefix in (
+            "stremio",
+            "api/v1/debrid/playback",
+            "api/v1/usenet/stream",
+            "jellyfin",
+            "party",
+            "static",
+        )
+    )
+    public_paths = (
+        '(http.host in {"bosscher.ch" "www.bosscher.ch" "laurensbosscher.nl" '
+        '"www.laurensbosscher.nl" "blog.bosscher.ch" "weather.bosscher.ch"})'
+        f' or (http.host eq "aiostreams.bosscher.ch" and ({aiostreams_public_paths}))'
+    )
+    rate_limit_rulesets = {
+        name: cloudflare.Ruleset(
+            f"zone-rate-limit-ruleset-{name.replace('.', '-')}",
+            zone_id=zone.id,
+            name="default",
+            description="Public paths rate limit",
+            kind="zone",
+            phase="http_ratelimit",
+            rules=[
+                cloudflare.RulesetRuleArgs(
+                    action="block",
+                    expression=public_paths,
+                    description="100 requests per 10s per IP on public paths",
+                    enabled=True,
+                    ratelimit=cloudflare.RulesetRuleRatelimitArgs(
+                        characteristics=["cf.colo.id", "ip.src"],
+                        period=10,
+                        requests_per_period=100,
+                        mitigation_timeout=10,
+                    ),
+                )
+            ],
+            opts=resource_opts(),
+        )
+        for name, zone in by_name.items()
+    }
+
     pulumi.export("zone_cache_ruleset_count", len(cache_rulesets))
     pulumi.export("zone_waf_ruleset_count", len(waf_rulesets))
+    pulumi.export("zone_custom_waf_ruleset_count", len(custom_waf_rulesets))
+    pulumi.export("zone_rate_limit_ruleset_count", len(rate_limit_rulesets))
     return Zones(
         by_name=by_name,
         settings=settings,
@@ -411,4 +486,6 @@ def create_zones() -> Zones:
         tiered_cache=tiered_cache,
         cache_rulesets=cache_rulesets,
         waf_rulesets=waf_rulesets,
+        custom_waf_rulesets=custom_waf_rulesets,
+        rate_limit_rulesets=rate_limit_rulesets,
     )
