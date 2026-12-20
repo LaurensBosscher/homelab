@@ -13,6 +13,7 @@ import {
   round,
   windChill,
 } from "./util.js";
+import { pwsUploadDue, uploadWunderground } from "./uploaders.js";
 
 const ALARM_INTERVAL_MS = 60_000;
 const ASTRO_REFRESH_S = 1800;
@@ -1088,6 +1089,9 @@ export class RoomDO {
       .run();
     if (await this.archiveCompletedDay(now)) changed = true;
     pruneState(state, now);
+    if (this.isPublic && pwsUploadDue(state, this.env, now)) {
+      await uploadWunderground(state, this.buildSnapshot(state, now).outdoor, this.env, now);
+    }
     this.saveState(state);
     if (changed) await this.broadcast(this.buildSnapshot(state, now));
   }

@@ -38,6 +38,7 @@ enabled = true
 [vars]
 PUBLIC_LOCATION_LAT = "47.3983"
 PUBLIC_LOCATION_LON = "8.4478"
+WUNDERGROUND_STATION_ID = "ISCHLI112"
 PUBLIC_HOST = "weather.bosscher.ch"
 PRIVATE_HOST = "climate.bosscher.ch"
 ACCESS_TEAM_DOMAIN = "laurens-bosscher.cloudflareaccess.com"
