@@ -1,0 +1,94 @@
+# Read-only web view of the downloads share for phones and tablets
+# (http://192.168.1.104:5000 on the LAN, bazzite's tailnet IP elsewhere).
+# Same exposure model as samba-downloads: hostNetwork keeps the port inside
+# bazzite's nftables input chain (firewall_downloads_allowed_cidrs + tailnet),
+# and it reuses the samba-downloads credentials.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dufs-downloads
+  namespace: downloads
+  labels:
+    app.kubernetes.io/name: dufs-downloads
+    app.kubernetes.io/part-of: download-chain
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dufs-downloads
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dufs-downloads
+        app.kubernetes.io/part-of: download-chain
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: bazzite
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        # Matches the ownership of /mnt/data/downloads (bazzite:bazzite).
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+      containers:
+        - name: dufs
+          image: docker.io/sigoden/dufs:v0.47.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: PASS
+              valueFrom:
+                secretKeyRef:
+                  name: samba-downloads
+                  key: pass
+            - name: DUFS_SERVE_PATH
+              value: /data
+            - name: DUFS_PORT
+              value: "5000"
+            # Single read-only account; no anonymous rule, so everyone else gets 401.
+            - name: DUFS_AUTH
+              value: lbosscher:$(PASS)@/
+            - name: DUFS_ALLOW_SEARCH
+              value: "true"
+            - name: DUFS_ALLOW_ARCHIVE
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /__dufs__/health
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /__dufs__/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: downloads
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: downloads
+          hostPath:
+            path: /mnt/data/downloads
+            type: Directory

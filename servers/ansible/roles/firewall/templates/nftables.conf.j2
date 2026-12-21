@@ -46,9 +46,9 @@ table inet homelab {
     # If you want stricter tailnet segmentation, replace this with per-port rules.
     iifname "tailscale0" accept comment "Allow all from tailnet"
 
-    # --- LAN SMB downloads share (bazzite apps/downloads, read-only) ---
-{% if firewall_smb_allowed_cidrs | default([]) | length > 0 %}
-    tcp dport 445 ip saddr { {{ firewall_smb_allowed_cidrs | join(', ') }} } accept comment "SMB downloads share"
+    # --- LAN downloads share (bazzite apps/downloads, read-only): SMB + dufs web ---
+{% if firewall_downloads_allowed_cidrs | default([]) | length > 0 %}
+    tcp dport { 445, 5000 } ip saddr { {{ firewall_downloads_allowed_cidrs | join(', ') }} } accept comment "Downloads share (SMB, web)"
 {% endif %}
 
     # --- SSH: Tailscale plus explicitly approved fallback source IPs ---
