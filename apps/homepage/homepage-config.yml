@@ -294,7 +294,7 @@ data:
               icon: https://avatars.githubusercontent.com/u/144096078?s=200&v=4
           # LAN/tailnet only; homepage pods cannot reach bazzite's host port, so no siteMonitor.
           - Download Files:
-              href: http://192.168.1.104:5000/
+              href: http://downloads.lan:5000/
               description: Browse and grab finished downloads (LAN / Tailscale)
               icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/dufs.png
         - Cluster:

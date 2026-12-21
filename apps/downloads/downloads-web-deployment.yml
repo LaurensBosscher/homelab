@@ -1,5 +1,5 @@
 # Read-only web view of the downloads share for phones and tablets
-# (http://192.168.1.104:5000 on the LAN, bazzite's tailnet IP elsewhere).
+# (http://downloads.lan:5000 via AdGuard on the LAN, bazzite's tailnet IP elsewhere).
 # Same exposure model as samba-downloads: hostNetwork keeps the port inside
 # bazzite's nftables input chain (firewall_downloads_allowed_cidrs + tailnet),
 # and it reuses the samba-downloads credentials.
