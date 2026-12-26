@@ -34,7 +34,7 @@ spec:
                       - bazzite
       containers:
         - name: rdt-client
-          image: rogerfar/rdtclient:2.0.147
+          image: rogerfar/rdtclient:2.0.149
           securityContext:
             allowPrivilegeEscalation: false
           ports:

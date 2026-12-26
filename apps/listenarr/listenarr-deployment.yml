@@ -34,7 +34,7 @@ spec:
                       - bazzite
       containers:
         - name: listenarr
-          image: ghcr.io/listenarrs/listenarr:canary-1.11.10
+          image: ghcr.io/listenarrs/listenarr:canary-1.11.15
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
