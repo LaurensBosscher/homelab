@@ -7,8 +7,9 @@ metadata:
     app.kubernetes.io/part-of: homelab
 data:
   climate_sensors.py: |
-    # Climate collector: passive BLE listener for Xiaomi LYWSD02 (MiBeacon)
-    # plus UDP ingest of rtl_433 syslog JSON for the Vevor-7in1 weather station.
+    # Climate collector: passive BLE listener for Xiaomi LYWSD02 (MiBeacon),
+    # UDP ingest of rtl_433 syslog JSON for the Vevor-7in1 weather station, and
+    # MQTT ingest of the kitchen Zigbee sensor (Excellux EZ-104UPT).
     # Sensor data is appended to a local outbox and pushed over HTTPS to the
     # Cloudflare weather Worker (D1 WAL + Durable Object live state/projections).
     import asyncio
@@ -26,6 +27,7 @@ data:
 
     from bleak import BleakScanner
     from bleak.assigned_numbers import AdvertisementDataType
+    import paho.mqtt.client as mqtt
 
     OUTBOX_DB = os.environ.get("OUTBOX_DB", "/data/outbox.db")
     INGEST_URL = os.environ.get("INGEST_URL", "https://weather.bosscher.ch/api/ingest")
@@ -36,6 +38,11 @@ data:
     SEND_INTERVAL = float(os.environ.get("SEND_INTERVAL", "2"))
     STATION_ID = os.environ.get("STATION_ID", "3948").strip()
     MAX_PERMANENT_ATTEMPTS = 5
+    ZIGBEE_MQTT_HOST = os.environ.get("ZIGBEE_MQTT_HOST", "").strip()
+    ZIGBEE_MQTT_PORT = int(os.environ.get("ZIGBEE_MQTT_PORT", "1883"))
+    ZIGBEE_DEVICE = os.environ.get("ZIGBEE_DEVICE", "Kitchen").strip()
+    ZIGBEE_IEEE = os.environ.get("ZIGBEE_IEEE", "").strip().upper()
+    ZIGBEE_NAME = os.environ.get("ZIGBEE_NAME", "Kitchen").strip()
 
     # "MAC=Name,MAC=Name". Names are per-MAC so the mapping survives sensor swaps.
     NAMES = {
@@ -214,6 +221,93 @@ data:
         if not (lo <= number <= hi):
             return None
         return number
+
+
+    def enqueue_zigbee_state(state: dict) -> None:
+        if not ZIGBEE_IEEE:
+            return
+        pressure = bounded_float(state.get("pressure"), 300.0, 1100.0)
+        lux = bounded_float(state.get("illuminance"), 0.0, 200000.0)
+        uvi = bounded_float(state.get("uv_level"), 0.0, 15.0)
+        temp = bounded_float(state.get("temperature"), -50.0, 80.0)
+        battery = bounded_float(state.get("battery"), 0.0, 100.0)
+        if pressure is None and lux is None and uvi is None and temp is None:
+            return
+        ts = int(time.time())
+        events = []
+        if temp is not None or battery is not None:
+            events.append({
+                "event_id": f"indoor-{ZIGBEE_IEEE}-{ts}-{uuid.uuid4().hex[:8]}",
+                "source": "indoor",
+                "visibility": "private",
+                "observed_at": ts,
+                "schema_version": 1,
+                "data": {"mac": ZIGBEE_IEEE, "name": ZIGBEE_NAME, "temp_C": temp, "battery": battery},
+            })
+        if pressure is not None or lux is not None or uvi is not None:
+            events.append({
+                "event_id": f"indoor-{ZIGBEE_IEEE}-{ts}-{uuid.uuid4().hex[:8]}",
+                "source": "indoor",
+                "visibility": "public",
+                "observed_at": ts,
+                "schema_version": 1,
+                "data": {
+                    "mac": ZIGBEE_IEEE,
+                    "name": ZIGBEE_NAME,
+                    "pressure_hpa": pressure,
+                    "light_lux": lux,
+                    "uvi": uvi,
+                },
+            })
+        if not events:
+            return
+        with outbox_lock:
+            conn = db_connect()
+            try:
+                with conn:
+                    queued = sum(1 for event in events if enqueue(conn, event, ts))
+            finally:
+                conn.close()
+        if queued:
+            send_ready.set()
+
+
+    def on_zigbee_message(_client, _userdata, message) -> None:
+        try:
+            state = json.loads(message.payload.decode("utf-8", "replace"))
+        except Exception:
+            return
+        if isinstance(state, dict):
+            enqueue_zigbee_state(state)
+
+
+    def zigbee_loop() -> None:
+        if not ZIGBEE_MQTT_HOST or not ZIGBEE_IEEE:
+            while True:
+                touch_heartbeat("zigbee")
+                time.sleep(15)
+        topic = f"zigbee2mqtt/{ZIGBEE_DEVICE}"
+        while True:
+            client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="climate-sensors-zigbee")
+            try:
+                client.on_message = on_zigbee_message
+                client.on_connect = lambda c, _u, _f, rc, _p: c.subscribe(topic) if rc == 0 else None
+                client.connect(ZIGBEE_MQTT_HOST, ZIGBEE_MQTT_PORT, 60)
+                client.loop_start()
+                print(f"zigbee mqtt connected to {ZIGBEE_MQTT_HOST}:{ZIGBEE_MQTT_PORT}, subscribing {topic}", flush=True)
+                while True:
+                    if client.is_connected():
+                        touch_heartbeat("zigbee")
+                    time.sleep(5)
+            except Exception as exc:
+                print(f"zigbee mqtt error: {exc}", flush=True)
+                time.sleep(5)
+            finally:
+                try:
+                    client.loop_stop()
+                    client.disconnect()
+                except Exception:
+                    pass
 
 
     def parse_rtl_frame(packet: bytes) -> dict | None:
@@ -455,6 +549,7 @@ data:
         init_outbox()
         threading.Thread(target=run_forever, args=("sender", sender_loop), daemon=True).start()
         threading.Thread(target=run_forever, args=("udp", udp_listener), daemon=True).start()
+        threading.Thread(target=run_forever, args=("zigbee", zigbee_loop), daemon=True).start()
         scanner = BleakScanner(
             detection_callback=on_advertisement,
             scanning_mode="passive",

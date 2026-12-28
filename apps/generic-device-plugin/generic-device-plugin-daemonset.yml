@@ -1,6 +1,7 @@
 # Hands USB devices to unprivileged pods as extended resources (cgroup device
 # rule + device node), so no workload needs privileged: true for hardware.
-# Resource: devic.es/rtlsdr (RTL2838 SDR stick on bazzite, used by climate-sensors).
+# Resources: devic.es/rtlsdr (RTL2838 SDR stick on bazzite, climate-sensors)
+# and devic.es/zigbee (CH340 CC2652P Zigbee coordinator on bazzite).
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -38,6 +39,15 @@ spec:
                 - usb:
                     - vendor: "0bda"
                       product: "2838"
+            # Physical hub port 1-1.2; keeps the tty name stable across ttyUSB
+            # renumbering (there is a second CH340 on port 7).
+            - --device
+            - |
+              name: zigbee
+              groups:
+                - paths:
+                    - path: /dev/serial/by-path/pci-0000:00:14.0-usb-0:1.2:1.0-port0
+                      mountPath: /dev/zigbee
           ports:
             - containerPort: 8080
               name: http

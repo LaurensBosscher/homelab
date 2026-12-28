@@ -1,0 +1,106 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zigbee2mqtt-config
+  labels:
+    app.kubernetes.io/name: zigbee2mqtt
+    app.kubernetes.io/part-of: homelab
+data:
+  configuration.yaml: |
+    mqtt:
+      server: mqtt://127.0.0.1:1883
+      base_topic: zigbee2mqtt
+    serial:
+      port: /dev/zigbee
+      adapter: zstack
+    permit_join: false
+    advanced:
+      log_level: info
+      channel: 15
+      pan_id: 16250
+      ext_pan_id:
+        - 61
+        - 122
+        - 92
+        - 17
+        - 228
+        - 150
+        - 7
+        - 193
+    frontend:
+      enabled: false
+    version: 4
+    devices:
+      '0xa4c13898d00fbc06':
+        friendly_name: Kitchen
+  mosquitto.conf: |
+    listener 1883 0.0.0.0
+    allow_anonymous true
+    persistence false
+    log_dest stdout
+  ez-104upt.js: |
+    // Excellux EZ-104UPT 4-in-1 environmental sensor (pressure, illuminance,
+    // UV and temperature). Z2M 2.6.2's bundled converters predate this model;
+    // based on the upstream definition in zigbee-herdsman-converters.
+    const exposes = require("zigbee-herdsman-converters/lib/exposes");
+    const e = exposes.presets;
+    const ea = exposes.access;
+    const tuya = require("zigbee-herdsman-converters/lib/tuya");
+
+    module.exports = {
+        fingerprint: tuya.fingerprint("Excellux", ["AIRPRS1"]),
+        model: "EZ-104UPT",
+        vendor: "Excellux",
+        description: "4-in-1 Environmental sensor",
+        extend: [tuya.modernExtend.tuyaBase({dp: true})],
+        exposes: [
+            e.enum("uv_warning", ea.STATE, ["Low", "Moderate", "High", "Very High", "Extreme"]),
+            e.enum("pressure_warn", ea.STATE, ["none", "low", "high"]),
+            e.enum("pressure_tend", ea.STATE, ["normal", "rise", "fall"]),
+            e.enum("temperature_warning", ea.STATE, ["none", "low", "high"]),
+            e.enum("illuminance_warning", ea.STATE, ["none", "low", "high"]),
+            e.battery(),
+            e.temperature(),
+            e.illuminance(),
+            e.numeric("uv", ea.STATE).withValueMin(0).withValueMax(3300).withUnit("Volt"),
+            e.numeric("uv_level", ea.STATE).withValueMin(0).withValueMax(15.0).withValueStep(0.1),
+            e.numeric("pressure", ea.STATE).withValueMin(300).withValueMax(1100).withValueStep(0.01).withUnit("hPa"),
+            e.numeric("pressure_calibration", ea.STATE_SET).withValueMin(-10).withValueMax(10).withValueStep(0.01).withUnit("hPa"),
+            e.numeric("pressure_v0_set", ea.STATE_SET).withValueMin(300).withValueMax(1100).withValueStep(0.01).withUnit("hPa"),
+            e.numeric("pressure_v1_set", ea.STATE_SET).withValueMin(300).withValueMax(1100).withValueStep(0.01).withUnit("hPa"),
+            e.numeric("uv_calibration", ea.STATE_SET).withValueMin(-1).withValueMax(1).withValueStep(0.1),
+            e.numeric("sampling_interval", ea.STATE_SET).withValueMin(5).withValueMax(1200).withValueStep(5).withUnit("s"),
+            e.numeric("temperature_calibration", ea.STATE_SET).withValueMin(-2).withValueMax(2).withValueStep(0.01).withUnit("°C"),
+            e.numeric("temperature_v0_set", ea.STATE_SET).withValueMin(-40).withValueMax(85).withValueStep(0.01).withUnit("°C"),
+            e.numeric("temperature_v1_set", ea.STATE_SET).withValueMin(-40).withValueMax(85).withValueStep(0.01).withUnit("°C"),
+            e.numeric("illuminance_v0", ea.STATE_SET).withValueMin(0).withValueMax(10000).withValueStep(1).withUnit("lux"),
+            e.numeric("illuminance_v1", ea.STATE_SET).withValueMin(0).withValueMax(10000).withValueStep(1).withUnit("lux"),
+            e.numeric("illuminance_calibration", ea.STATE_SET).withValueMin(-1000).withValueMax(1000).withValueStep(1).withUnit("lux"),
+        ],
+        meta: {
+            tuyaDatapoints: [
+                [4, "battery", tuya.valueConverter.raw],
+                [5, "temperature", tuya.valueConverter.divideBy100],
+                [20, "illuminance", tuya.valueConverter.raw],
+                [101, "sampling_interval", tuya.valueConverter.raw],
+                [104, "illuminance_v0", tuya.valueConverter.raw],
+                [105, "illuminance_v1", tuya.valueConverter.raw],
+                [106, "illuminance_calibration", tuya.valueConverter.raw],
+                [107, "illuminance_warning", tuya.valueConverterBasic.lookup({none: tuya.enum(0), low: tuya.enum(1), high: tuya.enum(2)})],
+                [108, "uv", tuya.valueConverter.raw],
+                [109, "uv_level", tuya.valueConverter.divideBy10],
+                [110, "uv_calibration", tuya.valueConverter.divideBy10],
+                [111, "uv_warning", tuya.valueConverterBasic.lookup({Low: tuya.enum(0), Moderate: tuya.enum(1), High: tuya.enum(2), "Very High": tuya.enum(3), Extreme: tuya.enum(4)})],
+                [114, "temperature_calibration", tuya.valueConverter.divideBy100],
+                [115, "temperature_v0_set", tuya.valueConverter.divideBy100],
+                [116, "temperature_v1_set", tuya.valueConverter.divideBy100],
+                [117, "temperature_warning", tuya.valueConverterBasic.lookup({none: tuya.enum(0), low: tuya.enum(1), high: tuya.enum(2)})],
+                [124, "pressure", tuya.valueConverter.divideBy100],
+                [125, "pressure_calibration", tuya.valueConverter.divideBy100],
+                [126, "pressure_v0_set", tuya.valueConverter.divideBy100],
+                [127, "pressure_v1_set", tuya.valueConverter.divideBy100],
+                [128, "pressure_warn", tuya.valueConverterBasic.lookup({none: tuya.enum(0), low: tuya.enum(1), high: tuya.enum(2)})],
+                [129, "pressure_tend", tuya.valueConverterBasic.lookup({normal: tuya.enum(0), rise: tuya.enum(1), fall: tuya.enum(2)})],
+            ],
+        },
+    };

@@ -35,7 +35,7 @@ spec:
                       - bazzite
       containers:
         - name: climate-sensors
-          image: ghcr.io/laurensbosscher/climate-sensors:2026.12.19
+          image: ghcr.io/laurensbosscher/climate-sensors:2026.12.28
           command: ["python3", "/app/climate_sensors.py"]
           env:
             - name: TZ
@@ -60,6 +60,17 @@ spec:
             # Only listed MACs are recorded and shown. Bed Room sensor removed (no signal).
             - name: SENSOR_NAMES
               value: "E7:2E:00:81:24:34=Living Room"
+            # Kitchen Zigbee sensor (Excellux EZ-104UPT) via zigbee2mqtt.
+            - name: ZIGBEE_MQTT_HOST
+              value: mosquitto.zigbee2mqtt.svc.cluster.local
+            - name: ZIGBEE_MQTT_PORT
+              value: "1883"
+            - name: ZIGBEE_DEVICE
+              value: Kitchen
+            - name: ZIGBEE_NAME
+              value: Kitchen
+            - name: ZIGBEE_IEEE
+              value: "A4:C1:38:98:D0:0F:BC"
           volumeMounts:
             - name: script
               mountPath: /app
@@ -90,7 +101,7 @@ spec:
               command:
                 - sh
                 - -c
-                - 'now=$(date +%s); for f in /data/heartbeat-main /data/heartbeat-sender /data/heartbeat-udp; do [ -f "$f" ] || exit 1; [ $((now - $(stat -c %Y "$f"))) -lt 180 ] || exit 1; done'
+                - 'now=$(date +%s); for f in /data/heartbeat-main /data/heartbeat-sender /data/heartbeat-udp /data/heartbeat-zigbee; do [ -f "$f" ] || exit 1; [ $((now - $(stat -c %Y "$f"))) -lt 180 ] || exit 1; done'
             initialDelaySeconds: 30
             periodSeconds: 60
             timeoutSeconds: 5
@@ -99,7 +110,7 @@ spec:
               command:
                 - sh
                 - -c
-                - 'now=$(date +%s); for f in /data/heartbeat-main /data/heartbeat-sender /data/heartbeat-udp; do [ -f "$f" ] || exit 1; [ $((now - $(stat -c %Y "$f"))) -lt 180 ] || exit 1; done'
+                - 'now=$(date +%s); for f in /data/heartbeat-main /data/heartbeat-sender /data/heartbeat-udp /data/heartbeat-zigbee; do [ -f "$f" ] || exit 1; [ $((now - $(stat -c %Y "$f"))) -lt 180 ] || exit 1; done'
             initialDelaySeconds: 10
             periodSeconds: 30
             timeoutSeconds: 5
