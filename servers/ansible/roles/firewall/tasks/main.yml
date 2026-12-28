@@ -105,6 +105,8 @@
                "{{ firewall_openstick_usb_conn.stdout_lines[0] }}", "{{ firewall_openstick_usb_interface }}"]
       when:
         - firewall_openstick_backup | default(false)
+        # Skipped in check mode, where stdout_lines is empty.
+        - firewall_openstick_usb_conn.stdout_lines | length > 1
         - firewall_openstick_usb_conn.stdout_lines[1] != 'manual'
       changed_when: true
       tags: [firewall, openstick_uplink]
