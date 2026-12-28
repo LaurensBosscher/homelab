@@ -31,9 +31,9 @@ spec:
       hostAliases:
         - ip: 10.42.0.1
           hostnames: [bazzite]
-        - ip: 46.33.10.93
+        - ip: 74.117.196.103
           hostnames: [k3s-london-1]
-        - ip: 46.33.10.90
+        - ip: 74.117.196.118
           hostnames: [k3s-london-2]
       containers:
         - name: metrics-server
