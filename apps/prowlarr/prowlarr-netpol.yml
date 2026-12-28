@@ -89,6 +89,7 @@ spec:
                 operator: In
                 values:
                   - aiostreams
+                  - bookshelf
                   - flaresolver
                   - listenarr
                   - nzbget
