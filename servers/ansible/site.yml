@@ -96,6 +96,7 @@
     - { role: k3s-cert-renewal }
     - { role: s1screen }
     - { role: bluetooth }
+    - { role: rtlsdr }
 
 - name: Kubernetes agent node configuration
   hosts: kubernetes_agent

@@ -1,0 +1,7 @@
+[Unit]
+Description=Delete climate-sensors pod holding a stale RTL-SDR USB allocation
+After=k3s.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/rtlsdr-pod-recover
