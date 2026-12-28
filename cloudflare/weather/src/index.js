@@ -16,7 +16,7 @@ function roomStub(env, isPublic) {
 function resolveHost(env, url) {
   const host = url.hostname.toLowerCase();
   const publicHost = String(env.PUBLIC_HOST || "weather.bosscher.ch").toLowerCase();
-  const privateHost = String(env.PRIVATE_HOST || "smart_home.bosscher.ch").toLowerCase();
+  const privateHost = String(env.PRIVATE_HOST || "smart-home.bosscher.ch").toLowerCase();
   if (host === publicHost) return { kind: "public", isPublic: true };
   if (host === privateHost) return { kind: "private", isPublic: false };
   return null;

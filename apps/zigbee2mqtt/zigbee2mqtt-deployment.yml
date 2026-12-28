@@ -111,6 +111,9 @@ spec:
         - name: mosquitto
           image: docker.io/library/eclipse-mosquitto:2.1.4-alpine
           securityContext:
+            runAsUser: 1883
+            runAsGroup: 1883
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:

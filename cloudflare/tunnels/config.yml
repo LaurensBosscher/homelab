@@ -1,6 +1,6 @@
 - hostname: home.bosscher.ch
   service: http://homepage.homepage.svc.cluster.local:3000
-# weather.bosscher.ch and smart_home.bosscher.ch are Cloudflare Workers (cloudflare/weather).
+# weather.bosscher.ch and smart-home.bosscher.ch are Cloudflare Workers (cloudflare/weather).
 # home.bosscher.ch is the homepage dashboard.
 - hostname: fusion.bosscher.ch
   service: http://fusion.fusion.svc.cluster.local:8080
