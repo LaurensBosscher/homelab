@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 let LOC = { lat: 47.3983, lon: 8.4478 };
 let PUBLIC_VIEW = false;
 let srvNow = Math.floor(Date.now() / 1000);
-let range = localStorage.getItem("climateRange") || "24h";
+let range = localStorage.getItem("smartHomeRange") || "24h";
 let historyFetchedAt = 0;
 
 const RANGES = { "1h": 1, "6h": 6, "24h": 24, "7d": 168, "30d": 720 };
@@ -252,7 +252,9 @@ function updateScene(o, a) {
 function renderSummary(d) {
   srvNow = d.server_now || srvNow;
   const o = d.outdoor;
+  const northIndoor = d.indoor_public || [];
   const times = (d.indoor || []).map((r) => r.ts);
+  times.push(...northIndoor.map((r) => r.ts));
   if (o) times.push(o.ts);
   latestDataTs = o && o.ts != null ? o.ts : (times.length ? Math.max(...times) : null);
   lastRenderLocal = Date.now();
@@ -325,6 +327,7 @@ function renderSummary(d) {
   renderWarnings(d.warnings);
   renderForecast(d.forecast);
   renderIndoor(d.indoor || []);
+  renderNorthIndoor(northIndoor);
   updateLiveDot();
 }
 
@@ -336,6 +339,21 @@ function renderIndoor(rows) {
      <td class="muted">${fmtAgo(r.ts)}</td>
      <td class="muted">${f1(r.temp_min)} – ${f1(r.temp_max)} °C</td>
      <td class="muted">${f1(r.hum_min)} – ${f1(r.hum_max)} %</td></tr>`).join("");
+}
+
+function renderNorthIndoor(rows) {
+  const wrap = $("north-indoor-wrap");
+  if (!wrap) return;
+  const r = (rows || []).find((x) => x && (x.pressure_hpa != null || x.light_lux != null || x.uvi != null));
+  if (!r) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  $("ni-pressure").textContent = r.pressure_hpa == null ? "–" : Number(r.pressure_hpa).toFixed(1) + " hPa";
+  $("ni-lux").textContent = r.light_lux == null ? "–" : Number(r.light_lux).toLocaleString() + " lx";
+  $("ni-uv").textContent = r.uvi == null ? "–" : Number(r.uvi).toFixed(1);
+  $("ni-ts").textContent = fmtAgo(r.ts);
 }
 
 function niceStep(span, target) {
@@ -700,7 +718,7 @@ function setupRangeButtons() {
     b.classList.toggle("active", b.dataset.r === range);
     b.onclick = () => {
       range = b.dataset.r;
-      localStorage.setItem("climateRange", range);
+      localStorage.setItem("smartHomeRange", range);
       document.querySelectorAll(".range button").forEach((x) => x.classList.toggle("active", x === b));
       fetchHistory();
     };
@@ -723,8 +741,8 @@ async function boot() {
     $("indoor-foot").textContent = "";
     if ($("o-hero")) $("o-hero").style.display = "none";
   } else {
-    document.title = "Climate";
-    $("page-title").textContent = "Climate";
+    document.title = "Smart Home";
+    $("page-title").textContent = "Smart Home";
     $("indoor-wrap").style.display = "";
     if ($("o-hero")) $("o-hero").style.display = "";
   }

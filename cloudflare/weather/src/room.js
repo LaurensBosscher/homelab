@@ -165,13 +165,16 @@ function applyIndoorEvent(state, event, now) {
   const ts = event.observed_at;
   const row = (state.indoor[mac] ||= { mac, name: d.name || mac, samples: [] });
   if (d.name) row.name = d.name;
-  row.temp_C = d.temp_C ?? d.temp ?? null;
-  row.humidity = d.humidity ?? null;
-  row.battery = d.battery ?? null;
-  row.rssi = d.rssi ?? null;
+  if (d.temp_C != null || d.temp != null) row.temp_C = d.temp_C ?? d.temp;
+  if (d.humidity != null) row.humidity = d.humidity;
+  if (d.battery != null) row.battery = d.battery;
+  if (d.rssi != null) row.rssi = d.rssi;
+  if (d.pressure_hpa != null) row.pressure_hpa = d.pressure_hpa;
+  if (d.light_lux != null) row.light_lux = d.light_lux;
+  if (d.uvi != null) row.uvi = d.uvi;
   row.ts = ts;
   if (row.temp_C != null || row.humidity != null) {
-    row.samples.push([ts, row.temp_C, row.humidity]);
+    row.samples.push([ts, row.temp_C ?? null, row.humidity ?? null]);
   }
   row.samples = row.samples.filter((s) => s[0] >= now - 86400);
 }
@@ -299,6 +302,22 @@ function rainSummary(state, now) {
   };
 }
 
+function buildIndoorPublicRows(state, now) {
+  const rows = [];
+  for (const row of Object.values(state.indoor || {})) {
+    if (row.pressure_hpa == null && row.light_lux == null && row.uvi == null) continue;
+    rows.push({
+      name: row.name || row.mac,
+      pressure_hpa: row.pressure_hpa ?? null,
+      light_lux: row.light_lux ?? null,
+      uvi: row.uvi ?? null,
+      ts: row.ts ?? null,
+    });
+  }
+  rows.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0));
+  return rows;
+}
+
 function buildIndoorRows(state, now) {
   const rows = [];
   for (const row of Object.values(state.indoor || {})) {
@@ -312,6 +331,9 @@ function buildIndoorRows(state, now) {
       humidity: row.humidity ?? null,
       battery: row.battery ?? null,
       rssi: row.rssi ?? null,
+      pressure_hpa: row.pressure_hpa ?? null,
+      light_lux: row.light_lux ?? null,
+      uvi: row.uvi ?? null,
       ts: row.ts ?? null,
       temp_min: temps.length ? Math.min(...temps) : null,
       temp_max: temps.length ? Math.max(...temps) : null,
@@ -666,6 +688,7 @@ export class RoomDO {
       server_now: now,
       outdoor,
       indoor: this.isPublic ? [] : buildIndoorRows(state, now),
+      indoor_public: this.isPublic ? buildIndoorPublicRows(state, now) : [],
       astronomy: state.astro,
       forecast: state.forecast,
       warnings: state.warnings,

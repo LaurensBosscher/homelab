@@ -11,7 +11,7 @@ pattern = "weather.bosscher.ch"
 custom_domain = true
 
 [[routes]]
-pattern = "climate.bosscher.ch"
+pattern = "smart_home.bosscher.ch"
 custom_domain = true
 
 [[d1_databases]]
@@ -42,7 +42,7 @@ WUNDERGROUND_STATION_ID = "ISCHLI112"
 WEATHERCLOUD_DEVICE_ID = "2927aafc2ede4b3d"
 AWEKAS_USERNAME = "laurensbosscher"
 PUBLIC_HOST = "weather.bosscher.ch"
-PRIVATE_HOST = "climate.bosscher.ch"
+PRIVATE_HOST = "smart_home.bosscher.ch"
 ACCESS_TEAM_DOMAIN = "laurens-bosscher.cloudflareaccess.com"
 ACCESS_AUD = "d6eddecfc14bb1b6f1ab5be4f9cf0cad57dd458b29e388cfc92b4f75ea29e5b2"
 STATION_LIVE_TS = "2026-12-18T18:21:00+01:00"

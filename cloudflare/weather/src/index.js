@@ -16,7 +16,7 @@ function roomStub(env, isPublic) {
 function resolveHost(env, url) {
   const host = url.hostname.toLowerCase();
   const publicHost = String(env.PUBLIC_HOST || "weather.bosscher.ch").toLowerCase();
-  const privateHost = String(env.PRIVATE_HOST || "climate.bosscher.ch").toLowerCase();
+  const privateHost = String(env.PRIVATE_HOST || "smart_home.bosscher.ch").toLowerCase();
   if (host === publicHost) return { kind: "public", isPublic: true };
   if (host === privateHost) return { kind: "private", isPublic: false };
   return null;
@@ -67,13 +67,16 @@ function normalizeData(source, data) {
     return { data: out };
   }
   const mac = typeof data.mac === "string" ? data.mac.toUpperCase().trim() : "";
-  if (!/^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/.test(mac)) return { error: "indoor mac invalid" };
+  if (!/^[0-9A-F]{2}(:[0-9A-F]{2}){5,7}$/.test(mac)) return { error: "indoor mac invalid" };
   out.mac = mac;
   out.name = typeof data.name === "string" ? data.name.slice(0, 64) : mac;
   out.temp_C = numOrNull(data.temp_C, -50, 80);
   out.humidity = numOrNull(data.humidity, 0, 100);
   out.battery = numOrNull(data.battery, 0, 100);
   out.rssi = numOrNull(data.rssi, -200, 200);
+  out.pressure_hpa = numOrNull(data.pressure_hpa, 300, 1100);
+  out.light_lux = numOrNull(data.light_lux, 0, 200000);
+  out.uvi = numOrNull(data.uvi, 0, 30);
   return { data: out };
 }
 
@@ -98,7 +101,9 @@ function validateEvent(raw, nowSec) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return { error: "data must be an object" };
   const normalized = normalizeData(raw.source, data);
   if (normalized.error) return { error: normalized.error };
-  const visibility = raw.source === "indoor" ? "private" : "public";
+  // Indoor data is private unless the trusted collector explicitly marks it
+  // public (the "North side (indoor)" readings on the public weather page).
+  const visibility = raw.source === "indoor" ? (raw.visibility === "public" ? "public" : "private") : "public";
   const schemaVersion = Number.isInteger(raw.schema_version) ? raw.schema_version : 1;
   if (schemaVersion < 1 || schemaVersion > 10) return { error: "schema_version invalid" };
   return {

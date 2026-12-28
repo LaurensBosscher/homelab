@@ -332,7 +332,8 @@ def create_access() -> Access:
         opts=resource_opts(),
     )
     # Exact hostname wins over *.bosscher.ch. Public weather page — outdoor
-    # data only, no indoor sensors, city-centre radar marker.
+    # data plus the kitchen sensor's barometer/illuminance/UV ("North side
+    # (indoor)"); no BLE indoor sensors. City-centre radar marker.
     applications["weather"] = cloudflare.ZeroTrustAccessApplication(
         "access-app-weather",
         account_id=acct,
