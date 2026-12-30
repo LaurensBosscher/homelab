@@ -30,7 +30,7 @@ spec:
       terminationGracePeriodSeconds: 15
       containers:
         - name: samba
-          image: docker.io/dockurr/samba:4.23.10
+          image: docker.io/dockurr/samba:4.25.4
           imagePullPolicy: IfNotPresent
           env:
             - name: NAME
