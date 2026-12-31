@@ -51,6 +51,10 @@ spec:
               value: Europe/Zurich
             - name: DOCKER_MODS
               value: linuxserver/mods:universal-calibre
+            # CWA v5 worker system OOMs on startup with tight limits (upstream
+            # behavior confirmed by other homelab users after the v5.0.0 bump)
+            - name: CWA_WEB_WORKERS
+              value: "1"
           volumeMounts:
             - name: config
               mountPath: /config
@@ -64,9 +68,11 @@ spec:
           resources:
             requests:
               cpu: 50m
-              memory: 256Mi
-            limits:
               memory: 512Mi
+            limits:
+              # v5.0.0 idles ~700Mi and can spike to ~2Gi during startup/loads
+              # (v4.0.8 ran fine in 512Mi — bump required since image update)
+              memory: 2Gi
           readinessProbe:
             httpGet:
               path: /
