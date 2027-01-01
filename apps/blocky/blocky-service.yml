@@ -11,6 +11,8 @@ spec:
   # Pinned: CoreDNS forwards to this address. Keep in sync with
   # servers/ansible/roles/kubernetes-control-plane/templates/coredns-custom.yaml.j2
   clusterIP: 10.43.0.53
+  # Use the replica on the caller's node; cross-node is ~150 ms per query.
+  trafficDistribution: PreferSameNode
   selector:
     app: blocky
   ports:

@@ -16,17 +16,21 @@ data:
       init:
         strategy: failOnError
       strategy: strict
-      timeout: 4s
+      # CoreDNS abandons a forwarded query after 2s; failover has to fit inside that.
+      timeout: 1s
       groups:
+        # DoT, not plain DNS: the London provider drops UDP/53 to these filtered resolvers.
         default:
+          - tcp-tls:9.9.9.9:853#dns.quad9.net
+          - tcp-tls:149.112.112.112:853#dns.quad9.net
+          - tcp-tls:1.1.1.2:853#security.cloudflare-dns.com
+          - tcp-tls:1.0.0.2:853#security.cloudflare-dns.com
+    # Public DNS, not CoreDNS, so list downloads cannot loop.
+    bootstrapDns:
+      - upstream: tcp-tls:dns.quad9.net
+        ips:
           - 9.9.9.9
           - 149.112.112.112
-          - 1.1.1.2
-          - 1.0.0.2
-    # Pod resolv.conf is public DNS, not CoreDNS, so list downloads cannot loop.
-    bootstrapDns:
-      - 9.9.9.9
-      - 149.112.112.112
     blocking:
       denylists:
         threat:

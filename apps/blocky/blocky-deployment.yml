@@ -9,7 +9,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
 spec:
-  replicas: 2
+  # One per node: every CoreDNS picks its local Blocky (3 nodes, 3 replicas).
+  replicas: 3
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -35,6 +36,16 @@ spec:
           - name: ndots
             value: "2"
       affinity:
+        # Keep a replica on bazzite, where most DNS clients run.
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - bazzite
         podAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100
@@ -44,20 +55,15 @@ spec:
                     k8s-app: kube-dns
                 topologyKey: kubernetes.io/hostname
         podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 80
-              podAffinityTerm:
-                labelSelector:
-                  matchLabels:
-                    app: blocky
-                topologyKey: kubernetes.io/hostname
-      topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
-          labelSelector:
-            matchLabels:
-              app: blocky
+          # One pod per node, so a PreferSameNode lookup never leaves the node.
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: blocky
+              # Ignore the outgoing ReplicaSet, or a rollout refuses to start.
+              matchLabelKeys:
+                - pod-template-hash
+              topologyKey: kubernetes.io/hostname
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
